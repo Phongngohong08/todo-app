@@ -1,0 +1,183 @@
+# Cơ chế Bảo mật (Security Overview)
+
+> Tài liệu mô tả toàn bộ các lớp bảo mật đang được áp dụng trong backend của **TaskFlow AI**.
+
+---
+
+## 1. Xác thực & Phân quyền (Authentication)
+
+### JWT — Access Token + Refresh Token
+
+Hệ thống sử dụng cặp token theo chuẩn JWT (HS256):
+
+| Thuộc tính | Access Token | Refresh Token |
+|---|---|---|
+| Mục đích | Xác thực mỗi request API | Lấy access token mới khi hết hạn |
+| TTL mặc định | `15 phút` | `720 giờ (30 ngày)` |
+| Claim đặc trưng | `sub` (userID), `typ=access`, `exp` | `sub`, `typ=refresh`, `exp`, `ver`, `jti` |
+| Có thể thu hồi | Không (hết hạn tự nhiên) | Có (xem bên dưới) |
+
+**Tại sao Access Token ngắn?** Nếu access token bị lộ, kẻ tấn công chỉ dùng được tối đa 15 phút.
+
+### Mật khẩu
+
+- Hash bằng **bcrypt** (`DefaultCost`)
+- Giới hạn tối đa **72 byte** (giới hạn kỹ thuật của bcrypt — chặn sớm thành lỗi 400 thay vì âm thầm cắt bớt)
+
+### Thu hồi Token (Token Revocation)
+
+| Trường hợp | Cơ chế |
+|---|---|
+| Đăng xuất thiết bị hiện tại | Thu hồi theo `jti` (UUID ngẫu nhiên gắn vào mỗi refresh token) |
+| Đăng xuất tất cả thiết bị | Tăng `token_version` trong DB → toàn bộ refresh token cũ của user đều vô hiệu |
+
+> [!NOTE]
+> Access token đang còn hạn vẫn dùng được đến khi hết `ACCESS_TOKEN_TTL`. Đây là đánh đổi có chủ ý giữa bảo mật và hiệu năng (tránh tra cứu DB ở mỗi request).
+
+**File liên quan:** [`internal/usecase/auth/auth.go`](../backend/internal/usecase/auth/auth.go)
+
+---
+
+## 2. Rate Limiting (Giới hạn tần suất)
+
+Sử dụng thuật toán **Token Bucket** (in-memory, per-process).
+
+### Các ngưỡng hiện tại
+
+| Route | Burst | Tốc độ trung bình | Khóa đếm |
+|---|---|---|---|
+| `POST /auth/register` | 3 lần | 1 lần/phút | Per **IP** |
+| `POST /auth/login` | 5 lần | 5 lần/phút | Per **IP** |
+| `POST /auth/refresh` | 10 lần | 30 lần/phút | Per **IP** |
+| `POST /auth/logout` | 10 lần | 30 lần/phút | Per **IP** |
+| Mọi API đã đăng nhập | 60 request | 5 request/giây | Per **UserID** |
+| `POST /ai/chat`, `POST /ai/parse-task` | Theo `AI_RATE_PER_MINUTE` | mặc định 6 lần/phút | Per **UserID** |
+| `POST /ai/memories/trigger-extraction` | 2 lần | 1 lần/20 phút | Per **UserID** |
+
+Khi vượt ngưỡng, server trả `HTTP 429 Too Many Requests` kèm header `Retry-After` (giây).
+
+> [!TIP]
+> Khóa đếm cho route công khai dùng **IP**, cho route đã đăng nhập dùng **UserID** — để người dùng hợp lệ sau NAT không ảnh hưởng lẫn nhau.
+
+> [!WARNING]
+> Rate limiter lưu **in-memory** và reset khi khởi động lại. Nếu scale lên nhiều instance, cần chuyển sang Redis để đếm dùng chung.
+
+**File liên quan:** [`internal/infrastructure/ratelimit/ratelimit.go`](../backend/internal/infrastructure/ratelimit/ratelimit.go), [`internal/infrastructure/router/middleware.go`](../backend/internal/infrastructure/router/middleware.go)
+
+---
+
+## 3. AI Daily Quota (Hạn mức AI theo ngày)
+
+Mỗi user được giới hạn tổng lượt gọi AI trong ngày (reset lúc **0h** theo `APP_TIMEZONE`):
+
+| Biến môi trường | Mặc định | Ý nghĩa |
+|---|---|---|
+| `AI_RATE_PER_MINUTE` | `6` | Tốc độ tối đa (lượt/phút) |
+| `AI_DAILY_LIMIT_PER_USER` | `30` | Tổng lượt tối đa trong ngày (`0` = không giới hạn) |
+
+Hạn mức này áp dụng cho: AI Chat, Quick Add (parse-task), Generate Daily Plan, Trigger Memory Extraction.
+
+---
+
+## 4. Input Validation & Body Limit
+
+### Body Size Limit
+
+Mọi request bị giới hạn tối đa **1 MB** — ngăn tấn công gửi body khổng lồ làm cạn bộ nhớ server.
+
+### Validation trên Input
+
+| Nguồn | Ví dụ kiểm tra |
+|---|---|
+| Struct binding (gin) | `required`, `email`, `min=6`, `max=255`, `max=4096` (refresh token) |
+| Query param | Độ dài `q` ≤ 200 ký tự, `category` ≤ 50 ký tự; `status` chỉ nhận `TODO`/`COMPLETED` |
+| Body thủ công | Giờ `HH:mm` hợp lệ; weekday codes (`MON`–`SUN`); UUID hợp lệ cho memory ID |
+| Mật khẩu | Chặn sớm nếu > 72 byte trước khi đưa vào bcrypt |
+
+---
+
+## 5. CORS & Trusted Proxies
+
+### CORS
+
+- Chỉ bật khi `CORS_ALLOWED_ORIGINS` được cấu hình (mặc định rỗng — Android app không cần CORS)
+- Chỉ cho phép header `Authorization, Content-Type` và các method `GET, POST, PUT, DELETE, OPTIONS`
+- **Không** bật `Allow-Credentials` (xác thực dùng Bearer token, không phải cookie)
+
+### Trusted Proxies
+
+```
+TRUSTED_PROXIES=127.0.0.1,::1,172.16.0.0/12
+```
+
+Gin chỉ đọc IP thật từ `X-Forwarded-For` nếu request đến từ proxy trong danh sách trên — ngăn client tự đặt header giả mạo IP để vượt rate limit.
+
+---
+
+## 6. Config Validation khi khởi động
+
+Server **từ chối khởi động** nếu phát hiện cấu hình không an toàn:
+
+| Điều kiện | Lỗi trả về |
+|---|---|
+| `JWT_SECRET` rỗng | `JWT_SECRET chưa được đặt` |
+| `JWT_SECRET` là giá trị mẫu công khai | `JWT_SECRET đang dùng giá trị mẫu công khai` |
+| `JWT_SECRET` < 32 ký tự | `JWT_SECRET phải dài tối thiểu 32 ký tự` |
+| `ACCESS_TOKEN_TTL >= REFRESH_TOKEN_TTL` | lỗi cấu hình TTL |
+
+> [!IMPORTANT]
+> Luôn tạo `JWT_SECRET` mới cho môi trường production:
+> ```bash
+> openssl rand -hex 32
+> ```
+
+**File liên quan:** [`internal/infrastructure/config/config.go`](../backend/internal/infrastructure/config/config.go)
+
+---
+
+## 7. Sơ đồ các lớp bảo mật
+
+```mermaid
+flowchart TD
+    Client([Android App / Browser])
+    Client --> TProxy["Trusted Proxy check\n(X-Forwarded-For)"]
+    TProxy --> CORS["CORS Middleware\n(nếu có origin)"]
+    CORS --> BodyLimit["Body Limit\n≤ 1 MB"]
+    BodyLimit --> AuthRoute{Route công khai?}
+
+    AuthRoute -- "Có\n/auth/*" --> RLAuth["Rate Limit by IP\nlogin/register/refresh"]
+    AuthRoute -- "Không\n/api/v1/*" --> AuthMW["Auth Middleware\nVerify JWT access token"]
+
+    RLAuth --> Handler1["Handler\n(Register / Login / Refresh)"]
+    Handler1 --> Bcrypt["bcrypt hash/verify\nMật khẩu"]
+    Handler1 --> JWTIssue["Phát JWT\nAccess + Refresh token"]
+
+    AuthMW -- "Token hợp lệ" --> RLUser["Rate Limit by UserID\n5 req/giây, 60 burst"]
+    AuthMW -- "Token không hợp lệ" --> Err401["HTTP 401"]
+
+    RLUser --> IsAI{AI endpoint?}
+    IsAI -- "Có" --> AIGuard["AI Guard\nRate/phút + Quota/ngày"]
+    IsAI -- "Không" --> Handler2["Business Handler"]
+    AIGuard -- "Còn quota" --> Handler2
+    AIGuard -- "Hết quota" --> Err429["HTTP 429 + Retry-After"]
+    Handler2 --> DB[(PostgreSQL)]
+```
+
+---
+
+## Tóm tắt nhanh
+
+| Lớp bảo mật | Trạng thái |
+|---|---|
+| JWT HS256 (access + refresh) | ✅ Có |
+| Refresh token revocation (per-device & all-devices) | ✅ Có |
+| bcrypt password hashing | ✅ Có |
+| Rate limiting (IP & UserID) | ✅ Có |
+| AI daily quota per user | ✅ Có |
+| Body size limit (1 MB) | ✅ Có |
+| Input validation (binding + thủ công) | ✅ Có |
+| CORS whitelist | ✅ Có |
+| Trusted proxy control | ✅ Có |
+| Config validation at startup | ✅ Có |
+| Rate limiter distributed (Redis) | ⚠️ Chưa có (cần nếu scale nhiều instance) |
+| HTTPS / TLS termination | ⚠️ Do reverse proxy (Nginx) đảm nhiệm |

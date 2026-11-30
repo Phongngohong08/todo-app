@@ -137,6 +137,33 @@
 
 ---
 
+### 2.10 Android — `SyncWorker.kt` và xử lý lỗi HTTP
+
+| Nhánh | Thay đổi |
+|---|---|
+| ⚙️ Scheduling (mục E, I) | Phân biệt lỗi mạng/server, xử lý 429 Retry-After, tăng backoff |
+| 🔐 Bảo mật | Không chạm trực tiếp `SyncWorker`, nhưng SQLCipher ảnh hưởng init |
+
+**Quy tắc:**
+- `SyncWorker.kt` thuộc quyền sở hữu của nhánh Scheduling.
+- Nhánh Bảo mật chỉ được thay đổi `SyncWorker` khi cần báo về SQLCipher init — và phải thông báo trước.
+
+---
+
+### 2.11 Android — `SyncScheduler.kt` (Constraint mới)
+
+| Nhánh | Thay đổi |
+|---|---|
+| ⚙️ Scheduling (mục J) | Thêm `requiresBatteryNotLow(true)` vào `Constraints.Builder` |
+| 🔐 Bảo mật | Không có thay đổi |
+
+**Quy tắc:** Không có xung đột. Scheduling toàn quyền sở hữu `SyncScheduler.kt`.
+
+> [!IMPORTANT]
+> **Không được** thêm `NetworkType.UNMETERED` (Wi-Fi only) vào constraint — app Todo phải sync được trên 4G. Chỉ được phép `requiresBatteryNotLow`.
+
+---
+
 ## 3. Thứ tự thực hiện an toàn
 
 ### Giai đoạn 1 — Nền tảng (Không xung đột)
@@ -145,13 +172,14 @@
 🔐 AI Prompt limit max=2000 (mục 6)         ← Làm ngay, 1 dòng
 🔐 Sanitize prompt injection (mục 7)        ← Làm ngay, helper function
 🔐 Android Keystore (mục 13)               ← Độc lập hoàn toàn
+⚙️ Battery constraint SyncScheduler (mục J) ← Làm ngay, 1 dòng, không xung đột
 ```
 
 ### Giai đoạn 2 — Backend Scheduling (Sau khi prompt đã an toàn)
 ```
-⚙️ Fan-out worker pool (đề xuất A)          ← Sau khi mục 6 & 7 xong
-⚙️ Concurrent guard scheduler (đề xuất B)   ← Cùng lúc với A
-⚙️ SyncWorker backoff (đề xuất E)           ← Độc lập
+⚙️ Fan-out worker pool (mục A)             ← Sau khi mục 6 & 7 xong
+⚙️ Concurrent guard scheduler (mục B)      ← Cùng lúc với A
+⚙️ 429 Retry-After Android (mục I)         ← Độc lập, làm cùng A & B
 ```
 
 ### Giai đoạn 3 — Auth & DB Schema (Phối hợp cẩn thận)
@@ -164,8 +192,10 @@
 
 ### Giai đoạn 4 — Android Worker & UI
 ```
-⚙️ Reminder filter O(N) (đề xuất D)
-⚙️ DigestWorker fallback (đề xuất F)
+⚙️ Reminder filter O(N) (mục D)
+⚙️ SyncWorker backoff + phân biệt lỗi (mục E)
+⚙️ DigestWorker fallback (mục F)
+⚙️ Dispatchers review (mục K)
 🔐 Biometric auth (mục 14) — đặt ở MainActivity
 ```
 
@@ -174,7 +204,9 @@
 🔐 SQLCipher Room DB encryption (mục 15)    ← Sau D, E, F
 🔐 Certificate Pinning (mục 16)
 🔐 At-rest Encryption DB backend (mục 8)
-⚙️ Batch push API (đề xuất G)              ← Cần thiết kế API mới
+⚙️ Batch push API (mục G)                  ← Cần thiết kế API mới
+⚙️ PUSH checkpoint (mục L)
+⚙️ Work Analytics (mục M)
 ```
 
 ---
@@ -184,7 +216,7 @@
 > [!IMPORTANT]
 > Đọc và tuân thủ toàn bộ các quy tắc dưới đây trước mỗi thay đổi.
 
-1. **Kiểm tra file trước khi sửa:** Trước khi sửa bất kỳ file nào (`scheduler.go`, `auth.go`, `middleware.go`, `TodoApplication.kt`, `TaskEffects.kt`), đọc nội dung hiện tại để tránh ghi đè thay đổi của nhánh kia.
+1. **Kiểm tra file trước khi sửa:** Trước khi sửa bất kỳ file nào (`scheduler.go`, `auth.go`, `middleware.go`, `TodoApplication.kt`, `TaskEffects.kt`, `SyncWorker.kt`, `SyncScheduler.kt`), đọc nội dung hiện tại để tránh ghi đè thay đổi của nhánh kia.
 
 2. **Migration số thứ tự:** Luôn `ls` hoặc `dir` thư mục `backend/migrations/` để xác định số migration tiếp theo trước khi tạo file mới.
 
@@ -202,6 +234,10 @@
 
 8. **Biometric không block startup:** Biometric prompt (mục 14) phải không chặn `Application.onCreate()` — đặt tại `MainActivity.onResume()` hoặc `onStart()`.
 
+9. **Không dùng Wi-Fi only constraint:** Tuyệt đối không thêm `NetworkType.UNMETERED` vào `SyncScheduler` — chỉ được dùng `requiresBatteryNotLow`. App Todo phải hoạt động trên mọi kết nối mạng.
+
+10. **429 Retry-After là ưu tiên cao:** Xử lý 429 phải hoàn thành trước khi Scheduling tăng concurrency Gemini (mục A) — để không flood request khi bị rate limit.
+
 ---
 
 ## 5. File sở hữu rõ ràng
@@ -214,9 +250,10 @@
 | `backend/migrations/` | Chung — đánh số tuần tự | Cả hai cần phối hợp |
 | `android/data/sync/SyncEngine.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi TaskEntity |
 | `android/data/sync/SyncWorker.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi DB init |
+| `android/data/sync/SyncScheduler.kt` | ⚙️ Scheduling | 🔐 Không chạm |
 | `android/data/notifications/DigestWorker.kt` | ⚙️ Scheduling | — |
 | `android/data/notifications/ReminderWorker.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi DB init |
-| `android/domain/TaskEffects.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi TaskEntity |
+| `android/data/repository/TaskEffects.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi TaskEntity |
 | `android/security/` (mới) | 🔐 Bảo mật | — |
 | `android/MainActivity.kt` | 🔐 Bảo mật (Biometric) | ⚙️ Scheduling dùng Application |
 | `android/TodoApplication.kt` | Chung | Cả hai cần phối hợp |
@@ -233,8 +270,10 @@
 - [ ] Biometric prompt đặt ở Activity, không phải `Application.onCreate()`?
 
 ### Nhánh Scheduling kiểm tra:
-- [ ] `maxConcurrent` trong fan-out đã tham chiếu Gemini rate limit?
+- [ ] `maxConcurrent` trong fan-out đã tham chiếu Gemini rate limit (≤ 10)?
+- [ ] Mục I (429 Retry-After) đã hoàn thành trước khi tăng concurrency Gemini?
 - [ ] Migration timezone đã có số thứ tự đúng (không trùng lockout migration)?
 - [ ] `ListActiveUserIDs` không bị conflict với method mới của Bảo mật trong `userRepo`?
 - [ ] `DigestScheduler.scheduleAll()` trong Application không conflict với Biometric?
 - [ ] Sau khi Bảo mật làm SQLCipher, đã test lại SyncWorker và ReminderWorker?
+- [ ] `SyncScheduler` chỉ dùng `requiresBatteryNotLow`, không dùng `UNMETERED`?

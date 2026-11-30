@@ -23,35 +23,20 @@ Android App
 
 ---
 
-## 1. 🔴 Backend — Scheduler tuần tự (vấn đề lớn nhất)
+## Nhóm 1 — 🔴 Ưu tiên cao (Làm ngay)
 
-### Vấn đề
+### A. Backend — Scheduler tuần tự → Fan-out Worker Pool
 
-```go
-// scheduler.go — RunMemoryExtraction & RunDailyPlanning hiện tại
-for _, userID := range userIDs {
-    if ctx.Err() != nil { return }
-    res, err := s.memoryUC.ExtractAndStoreMemories(ctx, userID, lookback)
-    // ...tiếp theo user mới...
-}
-```
+**Vấn đề:** Mỗi user xử lý tuần tự, 100 user × ~5s/call Gemini = 8–16 phút/đêm. Nếu job vẫn chạy khi job tiếp theo bắt đầu (01:00 → 04:00 cách nhau 3 tiếng) sẽ bị overlap.
 
-Mỗi user được xử lý **tuần tự**. Với N user và mỗi lần gọi Gemini mất ~2–5 giây:
-- 100 user → 200–500 giây (~3–8 phút) chỉ cho memory extraction
-- 100 user → 200–500 giây (~3–8 phút) cho daily planning
-- Hai job chạy trong cùng 1 goroutine → tổng **6–16 phút** mỗi đêm
-
-**Rủi ro thực tế:** Nếu số user tăng lên hoặc Gemini chậm, các job có thể vẫn còn chạy khi job tiếp theo bắt đầu (01:00 → 04:00 chỉ cách nhau 3 tiếng).
-
-### Đề xuất A — Fan-out với worker pool giới hạn
+**Giải pháp:** Thay vòng `for` tuần tự bằng worker pool có semaphore giới hạn:
 
 ```go
-// Thay vòng for tuần tự bằng worker pool
 func (s *Scheduler) RunMemoryExtraction(ctx context.Context) {
     userIDs, err := s.userRepo.ListActiveUserIDs(ctx, time.Now().Add(-lookback))
     if err != nil { ... }
 
-    const maxConcurrent = 5 // điều chỉnh theo rate limit Gemini
+    const maxConcurrent = 5 // điều chỉnh theo rate limit Gemini (60 req/phút)
     sem := make(chan struct{}, maxConcurrent)
     var wg sync.WaitGroup
 
@@ -74,28 +59,16 @@ func (s *Scheduler) RunMemoryExtraction(ctx context.Context) {
 }
 ```
 
-**Lợi ích:** 5 user song song → tốc độ xử lý tăng ~5×. Với 100 user: 40–100 giây thay vì 200–500 giây.
-
-> **⚠️ Lưu ý:** `maxConcurrent` phải nhỏ hơn hoặc bằng rate limit của Gemini API (mặc định 60 req/phút → tối đa 5–10 goroutine song song để không bị 429).
+> **Lợi ích:** 5 user song song → tăng tốc ~5×. 100 user: 40–100 giây thay vì 200–500 giây.
+> **⚠️ Giữ `maxConcurrent ≤ 10`** để không vi phạm rate limit Gemini 60 req/phút.
 
 ---
 
-## 2. 🔴 Backend — Job block ticker, thiếu concurrent guard
+### B. Backend — Job block ticker, thiếu concurrent guard
 
-### Vấn đề
+**Vấn đề:** Job chạy đồng bộ — ticker bị block suốt thời gian job. Nếu chuyển sang `go` mà không có guard thì có thể chạy 2 lần song song.
 
-```go
-func (s *Scheduler) runDueJobs(ctx context.Context, now time.Time) {
-    if local.Hour() == 1 && s.markRun("memory", local) {
-        log.Println("Triggering nightly memory extraction job...")
-        s.RunMemoryExtraction(ctx) // ← chạy đồng bộ, block ticker suốt thời gian job
-    }
-}
-```
-
-Hiện tại job chạy đồng bộ — ticker bị block trong toàn bộ thời gian job. Nếu chuyển sang `go s.RunMemoryExtraction(ctx)` mà không có guard thì có thể chạy 2 lần song song nếu logic `markRun` không đủ.
-
-### Đề xuất B — Chạy job trong goroutine tách biệt, bảo vệ bằng flag
+**Giải pháp:** Chạy job trong goroutine tách biệt, bảo vệ bằng flag:
 
 ```go
 type Scheduler struct {
@@ -128,65 +101,58 @@ func (s *Scheduler) launchIfNotRunning(jobName string, f func()) bool {
 
 ---
 
-## 3. 🟡 Backend — Scheduler không hỗ trợ per-user timezone
+### I. Android — Xử lý 429 Retry-After
 
-### Vấn đề
+**Vấn đề:** `SyncWorker` hiện gom mọi lỗi vào `result.isRetryable` và retry ngay bằng backoff cứng. Khi server trả `429 Rate Limit`, app vẫn retry dồn dập → flood request → bị block API → app không sync được.
 
-```go
-// scheduler.go
-func NewScheduler(..., loc *time.Location) *Scheduler { ... }
+**Giải pháp:** Tách xử lý 429, đọc header `Retry-After` để hoãn đúng thời gian:
 
-// Job chạy theo 1 timezone duy nhất (của server/config)
-if local.Hour() == 4 && s.markRun("planning", local) { ... }
+```kotlin
+// SyncEngine.kt — phân biệt 429
+is SyncResult.ServerError -> {
+    if (result.code == 429) {
+        // Trích xuất Retry-After header, trả về delay hint
+        val retryAfter = result.retryAfterSeconds ?: 60L
+        return SyncResult.RateLimited(retryAfter)
+    }
+    if (result.code in 500..599 && runAttemptCount < MAX_ATTEMPTS) Result.retry()
+    else Result.failure()
+}
 ```
 
-Mọi user đều nhận kế hoạch ngày theo giờ 04:00 của **timezone server**, không phải của người dùng. Người dùng ở múi giờ khác sẽ nhận kế hoạch vào lúc sai.
+> **⚠️ Ảnh hưởng cao:** Không xử lý 429 → flood request → cạn quota API → toàn bộ sync bị gián đoạn.
 
-### Đề xuất C — Per-user timezone cho daily planning
+---
 
-Lưu `timezone` vào bảng `users`, khi tạo plan check theo giờ địa phương của từng user:
+## Nhóm 2 — 🟡 Nên làm (Sprint tiếp theo)
+
+### C. Backend — Scheduler không hỗ trợ per-user timezone
+
+**Vấn đề:** Mọi user nhận kế hoạch theo giờ 04:00 của timezone server, không phải của người dùng.
+
+**Giải pháp:** Lưu `timezone` vào bảng `users`, check theo giờ địa phương từng user:
 
 ```go
 // Trong RunDailyPlanning:
 for _, user := range users {
-    userLoc, _ := time.LoadLocation(user.Timezone) // lấy timezone của user
+    userLoc, _ := time.LoadLocation(user.Timezone)
     userNow := time.Now().In(userLoc)
-    // Chỉ generate plan khi giờ địa phương của user là 04:00–05:00
-    if userNow.Hour() != 4 { continue }
+    if userNow.Hour() != 4 { continue } // chỉ generate đúng 04:00 giờ local
     // ...
 }
 ```
 
-> **Ghi chú:** Scheduler hiện tick 1 lần/giờ — điều này đủ để check per-user timezone vì chỉ cần biết `hour == 4`.
+> **Ghi chú:** Scheduler tick 1 lần/giờ — đủ để check per-user timezone.
 
 ---
 
-## 4. 🟡 Android — TaskEffects.afterLocalWrite chạy reminder O(N) lần
+### D. Android — TaskEffects.afterLocalWrite chạy reminder O(N) lần
 
-### Vấn đề
+**Vấn đề:** Thao tác hàng loạt (vd `mutateAll`) → gọi `enqueueUniqueWork` N lần liên tiếp dù nhiều task không cần nhắc.
 
-```kotlin
-// TaskEffects.kt
-override fun afterLocalWrite(changed: List<TaskEntity>, removedIds: List<String>) {
-    applyReminders(changed, removedIds)   // ← N lần WorkManager.enqueueUniqueWork
-    TasksWidgetProvider.refresh(context)
-    syncScheduler.requestSync()
-}
-
-private fun applyReminders(changed: List<TaskEntity>, removedIds: Collection<String>) {
-    changed.forEach { task ->
-        ReminderScheduler.schedule(context, task.toDomain()) // 1 WorkManager call per task
-    }
-    removedIds.forEach { ReminderScheduler.cancel(context, it) }
-}
-```
-
-Thao tác hàng loạt (vd `mutateAll` cho "Dời tất cả quá hạn") → gọi `enqueueUniqueWork` N lần liên tiếp. Hàm `schedule()` đã có logic tự cancel nếu task không cần nhắc, nhưng vẫn tốn N lần IPC với `WorkManagerTaskExecutor`.
-
-### Đề xuất D — Filter trước khi gọi WorkManager
+**Giải pháp:** Filter trước khi gọi WorkManager:
 
 ```kotlin
-// TaskEffects.kt — lọc trước, chỉ gọi WorkManager cho task thực sự cần nhắc
 private fun applyReminders(changed: List<TaskEntity>, removedIds: Collection<String>) {
     val toSchedule = changed.filter { !it.isDeleted && !it.isCompleted && it.dueAt != null }
     val toCancel = changed.filter { it.isDeleted || it.isCompleted }.map { it.id } + removedIds
@@ -196,43 +162,26 @@ private fun applyReminders(changed: List<TaskEntity>, removedIds: Collection<Str
 }
 ```
 
-> **💡 Tip:** Hiện tại đã gọi `ReminderScheduler.schedule` cho cả task `isDeleted` — logic trong `schedule()` sẽ tự cancel nhưng vẫn tốn thêm 1 lần call `WorkManager.cancelUniqueWork`. Lọc trước ở `applyReminders` giúp giảm bớt.
-
 ---
 
-## 5. 🟡 Android — SyncWorker backoff quá ngắn, không phân biệt loại lỗi
+### E. Android — SyncWorker backoff quá ngắn, không phân biệt loại lỗi
 
-### Vấn đề
+**Vấn đề:** Base backoff 10s quá ngắn khi server down lâu. `isRetryable` gộp `NetworkError` và `ServerError` chung một luồng.
 
-```kotlin
-// SyncScheduler.kt
-.setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10, TimeUnit.SECONDS)
-// MAX_ATTEMPTS = 8 → tổng thời gian retry: 10, 20, 40, 80, 160, 320, 640 giây ≈ ~21 phút
-```
-
-```kotlin
-// SyncWorker.kt — hiện tại không phân biệt lỗi mạng và lỗi server
-else -> if (result.isRetryable && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
-```
-
-Với `EXPONENTIAL` base 10 giây, nếu server down lâu, WorkManager sẽ tạo nhiều lần thử lại ngắn hạn. Ngoài ra `isRetryable` gộp `NetworkError` và `ServerError` chung một luồng xử lý.
-
-### Đề xuất E — Tăng base backoff + phân biệt loại lỗi
+**Giải pháp:** Tăng base backoff + phân biệt lỗi + thêm Jitter:
 
 ```kotlin
 // SyncScheduler.kt
 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
 // Tổng thời gian retry: 30, 60, 120, 240, 480, 960, 1920 giây ≈ ~65 phút
-```
 
-```kotlin
-// SyncWorker.kt — phân biệt lỗi mạng và server error
+// SyncWorker.kt
 override suspend fun doWork(): Result = when (val result = ServiceLocator.syncEngine.sync()) {
     SyncResult.Success, SyncResult.NotLoggedIn -> Result.success()
     SyncResult.AuthError -> Result.failure()
     SyncResult.NetworkError -> if (runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
     is SyncResult.ServerError -> {
-        // Lỗi server (5xx) retry; lỗi client (4xx) không retry
+        // 5xx retry; 4xx không retry
         if (result.code in 500..599 && runAttemptCount < MAX_ATTEMPTS) Result.retry() else Result.failure()
     }
     else -> Result.failure()
@@ -241,112 +190,83 @@ override suspend fun doWork(): Result = when (val result = ServiceLocator.syncEn
 
 ---
 
-## 6. 🟡 Android — DigestWorker tự hẹn lịch, chuỗi dễ đứt
+### F. Android — DigestWorker tự hẹn lịch, chuỗi dễ đứt
 
-### Vấn đề
+**Vấn đề:** Nếu `DigestWorker` crash trước khi enqueue lần tiếp, chuỗi digest bị đứt vĩnh viễn.
 
-```kotlin
-// DigestWorker.kt — mỗi lần chạy tự enqueue lần tiếp
-override suspend fun doWork(): Result {
-    if (kind == KIND_WEEKLY) {
-        if (loggedIn) showWeeklyReview(ctx)
-        DigestScheduler.scheduleWeekly(ctx, fromWorker = true)
-    } else {
-        if (loggedIn) showDailyDigest(ctx)
-        DigestScheduler.scheduleDaily(ctx, fromWorker = true)
-    }
-    return Result.success()
-}
-```
-
-Nếu `DigestWorker` bị lỗi trước khi enqueue lần tiếp (OOM, crash...), **chuỗi digest bị đứt vĩnh viễn**. WorkManager không tự retry vì `Result.success()`.
-
-### Đề xuất F — Thêm fallback re-enqueue khi khởi động app
-
-Giữ cơ chế OneTimeWork hiện tại (chính xác hơn về giờ), nhưng thêm guard trong `Application.onCreate()`:
+**Giải pháp:** Thêm fallback re-enqueue khi khởi động app:
 
 ```kotlin
 // TodoApplication.kt
-class TodoApplication : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        // ...
-        // Fallback: re-enqueue nếu chuỗi DigestWorker bị đứt
-        DigestScheduler.scheduleAll(this)
-    }
+override fun onCreate() {
+    super.onCreate()
+    // Fallback: re-enqueue nếu chuỗi DigestWorker bị đứt
+    DigestScheduler.scheduleAll(this)
 }
 ```
 
-Hoặc chuyển sang `PeriodicWork` nếu không yêu cầu giờ cố định:
-
-```kotlin
-// DigestScheduler.kt — phương án thay thế
-fun scheduleDaily(context: Context) {
-    val prefs = ServiceLocator.localPrefs
-    if (!prefs.digestEnabled.value) return cancel(context, DAILY)
-
-    // PeriodicWork với flex window 30 phút
-    val request = PeriodicWorkRequestBuilder<DigestWorker>(24, TimeUnit.HOURS, 30, TimeUnit.MINUTES)
-        .setInputData(workDataOf(DigestWorker.KEY_KIND to DigestWorker.KIND_DAILY))
-        .addTag(TAG)
-        .build()
-    WorkManager.getInstance(context.applicationContext)
-        .enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.KEEP, request)
-}
-```
-
-> **⚠️ Lưu ý:** `PeriodicWork` chạy tại thời điểm tương đối so với lúc enqueue, không phải đúng giờ cố định. Nếu cần đúng "7:30 sáng mỗi ngày", giữ cách hiện tại + thêm fallback `scheduleAll()` trong `Application.onCreate()`.
+> **⚠️ Lưu ý:** `PeriodicWork` chạy tại thời điểm tương đối, không phải đúng giờ cố định. Nếu cần đúng "7:30 sáng mỗi ngày", giữ cách hiện tại + thêm fallback `scheduleAll()`.
 
 ---
 
-## 7. 🟢 Android — SyncEngine Push tuần tự từng task
+### J. Android — Thêm constraint pin thấp cho SyncWorker
 
-### Vấn đề
+**Vấn đề:** `SyncScheduler` hiện chỉ kiểm tra `NetworkType.CONNECTED`, không tránh sync khi pin gần cạn.
+
+**Giải pháp:** Thêm `requiresBatteryNotLow(true)`:
 
 ```kotlin
-// SyncEngine.kt
-private suspend fun pushTasks(): Boolean {
-    repeat(MAX_PUSH_ROUNDS) {
-        val dirty = taskDao.getDirty()
-        if (dirty.isEmpty()) return rejected
-        dirty.forEach { task -> if (!pushTask(task)) rejected = true } // ← tuần tự
-    }
-    return rejected
+// SyncScheduler.kt
+private val networkConstraint = Constraints.Builder()
+    .setRequiredNetworkType(NetworkType.CONNECTED)
+    .setRequiresBatteryNotLow(true) // thêm mới
+    .build()
+```
+
+
+
+---
+
+### K. Android — Review Dispatchers.IO / Default
+
+**Vấn đề:** Một số logic tính toán (lọc, sort, merge) trong coroutine có thể đang chạy trên dispatcher không tối ưu.
+
+**Giải pháp:** Đảm bảo đúng dispatcher theo loại tác vụ:
+
+```kotlin
+// I/O (Room, Retrofit) — đã được thư viện xử lý tự động
+// Tính toán thuần (lọc danh sách phức tạp, nén dữ liệu):
+val result = withContext(Dispatchers.Default) {
+    tasks.filter { ... }.sortedBy { ... }
 }
 ```
 
-Nếu có 20 task dirty, push tuần tự mỗi task 1 request → 20 HTTP calls nối tiếp nhau.
+---
 
-### Đề xuất G — Batch push endpoint (cần thêm API)
+## Nhóm 3 — 🟢 Dài hạn / Có thể để sau
 
-Nếu backend có thể nhận `PUT /tasks/batch`, push nhiều task trong 1 request:
+### G. Android + Backend — Batch push endpoint
+
+**Vấn đề:** Push tuần tự mỗi task 1 request → 20 task dirty = 20 HTTP calls nối tiếp.
+
+**Giải pháp:** Nếu backend có thể nhận `PUT /tasks/batch`, push nhiều task trong 1 request:
 
 ```kotlin
-// SyncEngine.kt — tùy chọn khi backend hỗ trợ
 private suspend fun pushTasksBatch(dirty: List<TaskEntity>): Boolean {
     val resp = api.saveTasks(dirty.map { it.toInputDto(subtaskDao.getForTask(it.id)) })
     // xử lý kết quả từng task...
 }
 ```
 
-> **Ghi chú:** Đây là cải tiến **backend + app** phối hợp. Chỉ nên làm nếu số lượng dirty tasks thường xuyên > 10. Với người dùng thông thường (vài task/ngày), push tuần tự hoàn toàn đủ dùng.
+> **Ghi chú:** Đây là cải tiến **backend + app** phối hợp. Chỉ nên làm nếu dirty tasks thường xuyên > 10. Với người dùng thông thường, push tuần tự đủ dùng.
 
 ---
 
-## 8. 🟢 Backend — `PurgeExpiredRevocations` không có retry
+### H. Backend — `PurgeExpiredRevocations` không có retry
 
-### Vấn đề
+**Vấn đề:** Nếu DB lỗi thoáng qua, job bị bỏ qua hoàn toàn và chỉ chạy lại vào hôm sau.
 
-```go
-if err := s.userRepo.PurgeExpiredRevocations(ctx, now); err != nil {
-    log.Printf("Error purging expired token revocations: %v", err)
-}
-// Job tiếp tục, không retry, không alert
-```
-
-Nếu DB lỗi thoáng qua, job bị bỏ qua hoàn toàn và chỉ chạy lại vào hôm sau.
-
-### Đề xuất H — Retry nhỏ cho maintenance job
+**Giải pháp:** Thêm retry nhỏ cho maintenance job:
 
 ```go
 func withRetry(ctx context.Context, attempts int, delay time.Duration, fn func() error) error {
@@ -369,32 +289,61 @@ if err := withRetry(ctx, 3, 5*time.Minute,
 
 ---
 
+### L. Android — Durable Execution (PUSH Checkpoint)
+
+**Vấn đề:** PULL đã có checkpoint (`tasksCursor`). Nếu đang push 20 tasks mà bị OS kill giữa chừng, lần sau sẽ push lại từ đầu (an toàn nhờ idempotent PUT, nhưng tốn request thừa).
+
+**Giải pháp:** Ghi checkpoint push-progress vào `sync_state` (thêm cột `lastPushedTaskIndex`). Chỉ nên làm khi số task dirty thường xuyên > 20.
+
+---
+
+### M. Android — Work Analytics & Diagnostics
+
+**Vấn đề:** Không có dữ liệu để biết WorkManager worker bị hoãn vì lý do gì.
+
+**Giải pháp:** Dùng `getPendingJobReasonStats()` và listener WorkManager để thống kê lý do hoãn, đo tỷ lệ worker bị hủy. Tích hợp với logging/monitoring.
+
+---
+
 ## Bảng tóm tắt ưu tiên
 
-| # | Vị trí | Vấn đề | Mức độ | Độ khó |
-|---|--------|---------|--------|--------|
-| A | Backend Scheduler | Job AI tuần tự → chậm khi nhiều user | 🔴 Cao | Thấp |
-| B | Backend Scheduler | Job block ticker, thiếu concurrent guard | 🔴 Cao | Thấp |
-| C | Backend Scheduler | Timezone cố định cho tất cả user | 🟡 Trung | Trung |
-| D | Android TaskEffects | Reminder update O(N) không filter | 🟡 Trung | Thấp |
-| E | Android SyncWorker | Backoff ngắn, không phân biệt loại lỗi | 🟡 Trung | Thấp |
-| F | Android DigestWorker | Chuỗi OneTimeWork dễ đứt, thiếu fallback | 🟡 Trung | Thấp |
-| G | Android + Backend | Push tuần tự từng task (cần API mới) | 🟢 Thấp | Cao |
-| H | Backend Scheduler | Maintenance job thiếu retry | 🟢 Thấp | Thấp |
+| # | Vị trí | Vấn đề | Mức độ | Độ khó | Nguồn |
+|---|--------|---------|--------|--------|-------|
+| A | Backend Scheduler | Job AI tuần tự → chậm khi nhiều user | 🔴 Cao | Thấp | Gốc |
+| B | Backend Scheduler | Job block ticker, thiếu concurrent guard | 🔴 Cao | Thấp | Gốc |
+| I | Android SyncWorker | Chưa xử lý 429 Retry-After | 🔴 Cao | Trung | Mới |
+| C | Backend Scheduler | Timezone cố định cho tất cả user | 🟡 Trung | Trung | Gốc |
+| D | Android TaskEffects | Reminder update O(N) không filter | 🟡 Trung | Thấp | Gốc |
+| E | Android SyncWorker | Backoff ngắn, không phân biệt loại lỗi | 🟡 Trung | Thấp | Gốc |
+| F | Android DigestWorker | Chuỗi OneTimeWork dễ đứt, thiếu fallback | 🟡 Trung | Thấp | Gốc |
+| J | Android SyncScheduler | Chưa có constraint pin thấp | 🟡 Trung | Thấp | Mới |
+| K | Android Coroutines | Dispatchers chưa tối ưu ở một số chỗ | 🟡 Trung | Thấp | Mới |
+| G | Android + Backend | Push tuần tự từng task (cần API mới) | 🟢 Thấp | Cao | Gốc |
+| H | Backend Scheduler | Maintenance job thiếu retry | 🟢 Thấp | Thấp | Gốc |
+| L | Android SyncEngine | PUSH checkpoint khi bị OS kill | 🟢 Thấp | Trung | Mới |
+| M | Android WorkManager | Thiếu diagnostics / analytics | 🟢 Thấp | Trung | Mới |
 
 ---
 
 ## Thứ tự khuyến nghị thực hiện
 
 ```
-A → B → E → D → F → C → H → G
-↑           ↑
-Làm ngay    Nhanh, không cần thay đổi API
+Nhóm 1 — Làm ngay
+  A → B (backend song song)   I (android, độc lập)
+
+Nhóm 2 — Sprint tiếp theo
+  E → D → F → J → K (android)   C (backend, cần migration)
+
+Nhóm 3 — Dài hạn
+  H → G → L → M
 ```
 
 | Nhóm | Việc cần làm | Thời gian ước tính |
 |------|-------------|-------------------|
 | **Ưu tiên cao** | A + B: Fan-out worker pool + concurrent guard | ~2–3 giờ |
+| **Ưu tiên cao** | I: Xử lý 429 Retry-After | ~1–2 giờ |
 | **Nên làm** | E + D + F: Backoff, reminder filter, digest fallback | ~3–4 giờ |
+| **Nên làm** | J + K: Battery constraint, Dispatchers review | ~1 giờ |
 | **Có thể để sau** | C + H: Per-user timezone, maintenance retry | ~4–6 giờ |
 | **Dài hạn** | G: Batch push (cần thiết kế API mới) | ~1–2 ngày |
+| **Dài hạn** | L + M: PUSH checkpoint, Work analytics | ~3–4 giờ |

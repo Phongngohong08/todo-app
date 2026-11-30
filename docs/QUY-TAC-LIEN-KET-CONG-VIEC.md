@@ -1,279 +1,146 @@
-# Quy tắc Liên kết & Tránh Xung đột: Bảo mật ↔ Scheduling/Luồng
+# Quy tắc Phối hợp: Bảo mật ↔ Scheduling/Luồng
 
-> **⚠️ AI phải đọc file này TRƯỚC khi thực hiện bất kỳ thay đổi nào liên quan đến bảo mật hoặc scheduling/luồng.**
+> **⚠️ AI phải đọc file này TRƯỚC khi thay đổi bất kỳ thứ gì liên quan đến bảo mật hoặc scheduling/luồng.**
+>
+> Đối chiếu với mã nguồn tại commit `b5441f8` (30/11/2026). Nếu code đã khác tài liệu, tin code và cập nhật lại tài liệu.
+
+| Nhánh | Tài liệu | Mã mục | Phạm vi |
+|---|---|---|---|
+| 🔐 Bảo mật | [DE-XUAT-BAO-MAT.md](DE-XUAT-BAO-MAT.md) | Số (1–20) | Auth, phân quyền, AI prompt, hạ tầng, Android Keystore/Biometric/DB |
+| ⚙️ Scheduling | [SCHEDULING-VA-LUONG.md](SCHEDULING-VA-LUONG.md) | Chữ (A–M) | Scheduler backend, WorkManager, SyncEngine |
 
 ---
 
-## 1. Tổng quan hai nhánh công việc song song
+## 1. Quy tắc bắt buộc
 
-| Nhánh | Tài liệu tham chiếu | Phạm vi chính |
+### Chung
+
+- **R1. Đọc trước khi sửa.** Đọc nội dung hiện tại của file để không ghi đè thay đổi của nhánh kia.
+- **R2. Migration.**
+  - Liệt kê `backend/migrations/` trước khi tạo file mới. Mới nhất hiện nay: `000008`.
+  - Số đã giữ chỗ: `000009_account_lockout` (mục 1), `000010_user_timezone` (C), `000011_soft_delete` (mục 11). Việc khác lấy từ `000012`.
+  - Mỗi thay đổi một cặp `.up.sql`/`.down.sql`. Không dùng chung file, không sửa file đã phát hành. Trùng số thì API không khởi động.
+  - API áp mọi version còn thiếu, nên `000011` merge trước `000010` vẫn chạy, miễn là các file không phụ thuộc nhau.
+- **R3. `UserRepository` thuộc nhánh Bảo mật.** Scheduling chỉ dùng `ListActiveUserIDs`; cần method mới (ví dụ cho C) thì phối hợp trước. Đổi interface phải cập nhật mock trong `usecase/auth/auth_test.go` và `infrastructure/router/router_test.go`.
+- **R4. Test sau mỗi giai đoạn** (mục 5).
+
+### Backend
+
+- **R5. Logging.** Bảo mật cấu hình `slog.SetDefault` trong `main.go`; `log.Printf` hiện có tự đi qua handler mới, **không cần sửa `scheduler.go`**. Scheduling tự chuyển log của mình khi muốn. Không trộn `slog` và `log.Printf` trong cùng một hàm. Không log email thô, token, nội dung chat hay trí nhớ.
+- **R6. Gọi Gemini song song (A).**
+  - Tối đa 5 worker (trần 10).
+  - Giới hạn worker **không** giới hạn số request mỗi phút: mỗi user tốn 1 lời gọi LLM và nhiều lời gọi embedding. Thêm rate limiter chung cho lời gọi Gemini.
+  - Kiểm tra hạn mức thật của API key trước khi chọn con số. `.env.example` ghi free tier chỉ 20 lượt/ngày mỗi model.
+  - Gặp `domain.ErrAIRateLimited` thì lùi lại hoặc dừng đợt chạy, không gọi tiếp dồn dập.
+  - Job nền không đi qua hạn mức AI theo user của router.
+- **R7. Xử lý prompt đặt trong `gemini.go`.** `sanitizeForPrompt()` và giới hạn ngữ cảnh (mục 6, 7) nằm ở tầng này hoặc tầng usecase dùng chung, để request HTTP và job nền đều được áp dụng. Nhờ vậy mục 6, 7 và A không phải chờ nhau.
+
+### Android
+
+- **R8. Constraint đồng bộ.** Không thêm `NetworkType.UNMETERED`: app phải đồng bộ được trên mạng di động. J chỉ thêm `requiresBatteryNotLow`, và chỉ cho đồng bộ định kỳ, để thay đổi người dùng vừa tạo vẫn được gửi khi pin yếu.
+- **R9. Biometric (mục 14) đặt ở `MainActivity`,** không đặt ở `Application.onCreate()`. Kích hoạt từ `onStart()` kèm cờ trạng thái khóa; gọi trong `onResume()` dễ làm hộp thoại hiện lại liên tục.
+- **R10. SQLCipher (mục 15) là thay đổi phá vỡ,** làm sau E và mục 20. Sau khi tích hợp, kiểm tra mọi nơi mở database: `SyncWorker`, `ReminderWorker`, `DigestWorker`, `NotificationActionReceiver`, widget.
+- **R11. `TaskEntity`.** Bảo mật đổi `TaskEntity` thì báo Scheduling để kiểm tra lại `ReminderScheduler`, `TaskEffects` và `SyncEngine`.
+
+---
+
+## 2. Quyền sở hữu file
+
+Nhánh không sở hữu phải báo trước khi sửa. Tiền tố **`APP/`** = `app/app/src/main/java/com/example/todoapplication/`.
+
+| File / thư mục | Sở hữu | Ghi chú cho nhánh còn lại |
 |---|---|---|
-| 🔐 **Bảo mật** | `DE-XUAT-BAO-MAT.md` | Backend auth, DB encryption, Android Keystore, Biometric |
-| ⚙️ **Scheduling/Luồng** | `SCHEDULING-VA-LUONG.md` | Scheduler backend, WorkManager Android, SyncEngine |
+| `backend/internal/infrastructure/router/middleware.go` | 🔐 | — |
+| `backend/internal/infrastructure/router/router.go` | 🔐 | Mục 2, 3, 4, 11, 18 |
+| `backend/internal/usecase/auth/` | 🔐 | ⚙️ chỉ đọc |
+| `backend/internal/domain/user.go`, `infrastructure/db/user_repository.go` | 🔐 | Xem R3 |
+| `backend/internal/domain/memory.go`, `infrastructure/qdrant/` | 🔐 | Mục 11, 18 |
+| `backend/internal/infrastructure/gemini/` | 🔐 | ⚙️ báo trước nếu thêm rate limiter (R6) |
+| `backend/internal/infrastructure/worker/scheduler.go` | ⚙️ | 🔐 chỉ thêm job xóa tài khoản (mục 11) **sau khi** A, B xong |
+| `backend/cmd/api/main.go` | Chung | Mục 3 và B cùng sửa |
+| `backend/migrations/` | Chung | Xem R2 |
+| `backend/docker-compose.prod.yml` | 🔐 | Mục 19 |
+| `APP/data/sync/` (`SyncEngine`, `SyncWorker`, `SyncScheduler`) | ⚙️ | 🔐 báo khi đổi `TaskEntity` hoặc cách khởi tạo database |
+| `APP/data/notifications/` | ⚙️ | 🔐 báo khi đổi cách khởi tạo database hoặc ẩn nội dung thông báo (mục 14) |
+| `APP/data/repository/TaskEffects.kt` | ⚙️ | Xem R11 |
+| `APP/data/local/` | 🔐 | Mục 15; xem R10, R11 |
+| `APP/data/api/NetworkClient.kt` | Chung | I (429) và mục 4, 16 |
+| `APP/security/` (tạo mới) | 🔐 | — |
+| `APP/MainActivity.kt` | 🔐 | Xem R9 |
+| `APP/TodoApplication.kt` | ⚙️ | Mục F |
+| `app/app/src/main/res/xml/` | 🔐 | Mục 16, 20 |
 
 ---
 
-## 2. Bản đồ xung đột tiềm năng
+## 3. Điểm giao nhau
 
-### 2.1 Database Schema — Bảng `users`
-
-> [!CAUTION]
-> Đây là điểm xung đột **nguy hiểm nhất**. Cả hai nhánh đều yêu cầu thêm cột vào bảng `users`.
-
-| Nhánh | Cột cần thêm | File migration |
+| Điểm giao | Mục liên quan | Cách xử lý |
 |---|---|---|
-| 🔐 Bảo mật (mục 1) | `failed_login_attempts INT`, `locked_until TIMESTAMP WITH TIME ZONE` | `000009_account_lockout.up.sql` |
-| 🔐 Bảo mật (mục 11) | `deleted_at TIMESTAMP WITH TIME ZONE` | `000011_soft_delete.up.sql` |
-| ⚙️ Scheduling (mục C) | `timezone VARCHAR(64)` | `000010_user_timezone.up.sql` |
-
-**Quy tắc bắt buộc:**
-- Mỗi migration phải có số thứ tự riêng, **không được dùng chung file**.
-- Thứ tự đề xuất: `000009` (lockout) → `000010` (timezone) → `000011` (soft delete).
-- Trước khi tạo migration mới, kiểm tra file migration mới nhất hiện có để lấy số đúng.
-
----
-
-### 2.2 Backend — File `scheduler.go`
-
-> [!WARNING]
-> Nhánh Scheduling sửa trực tiếp `scheduler.go` (đề xuất A, B, C, H). Nhánh Bảo mật **gián tiếp** ảnh hưởng qua Structured Logging (mục 3).
-
-**Quy tắc:**
-- **Nhánh Scheduling** thực hiện A và B trước (refactor fan-out + concurrent guard) — đây là thay đổi cấu trúc lớn.
-- **Nhánh Bảo mật** chỉ được thêm `slog` log vào `scheduler.go` **sau khi** A và B hoàn thành, để tránh merge conflict.
-- Nếu cần làm đồng thời, Bảo mật tạo một file `scheduler_logging.go` riêng hoặc dùng helper `auditLogger`.
+| Bảng `users` | 1, 11, C | R2, R3 |
+| `scheduler.go` | A, B, C, H, 11 | Làm B rồi A trước (đổi cấu trúc lớn), rồi mới thêm job xóa tài khoản |
+| Lời gọi Gemini | 6, 7, A | R6, R7 |
+| Logging | 3, A, B | R5 |
+| `SyncWorker` / `SyncEngine` | E, I, 15 | Làm E và I cùng một lượt; 15 làm sau |
+| Database Room | 15, 20, E | R10, R11 |
+| Khởi động app | 14, F | R9. F sửa `TodoApplication`, mục 14 sửa `MainActivity`: không trùng file |
 
 ---
 
-### 2.3 Backend — File `auth.go` / `auth_usecase.go`
+## 4. Thứ tự thực hiện
 
-> [!WARNING]
-> Nhánh Bảo mật thay đổi nặng vào logic auth (mục 1, 3, 4, 5). Nhánh Scheduling **không** chạm vào auth — nhưng cần chú ý nếu `userRepo` được refactor.
+Xong một giai đoạn và test đạt mới sang giai đoạn sau. Các việc trong cùng giai đoạn làm song song được, trừ khi cột điều kiện ghi khác.
 
-**Quy tắc:**
-- Mọi thay đổi `userRepo` interface (thêm method như `IncrementFailedAttempts`, `LockUntil`, `UpdatePasswordAndIncrementVersion`) đều thuộc **nhánh Bảo mật** quản lý.
-- Nhánh Scheduling chỉ dùng `userRepo.ListActiveUserIDs()` — không được tự thêm method vào interface này; nếu cần method mới, phải phối hợp với nhánh Bảo mật.
+| Giai đoạn | Mục | Nội dung | Điều kiện |
+|---|---|---|---|
+| **0. Vá ngay** | 🔐 18 | Phân quyền xóa trí nhớ | — |
+| | 🔐 19 | Đóng cổng database | Đổi mật khẩu DB trên server trước khi deploy |
+| **1. Nền tảng** | 🔐 2 | Security Headers | — |
+| | 🔐 6, 7 | Giới hạn và kiểm tra dữ liệu AI | Theo R7 |
+| | 🔐 20 | Loại database khỏi backup | — |
+| | ⚙️ J | Constraint pin yếu | Theo R8 |
+| **2. Scheduling** | ⚙️ F | Digest không bị hủy khi mở app | Tái hiện trước khi sửa |
+| | ⚙️ B → A | Chống chạy trùng, rồi worker pool | A theo R6 |
+| | ⚙️ I, E | Xử lý 429, backoff và phân loại lỗi | Làm cùng nhau (cùng file) |
+| **3. Auth và schema** | 🔐 1 | Khóa tài khoản (`000009`) | — |
+| | ⚙️ C | Timezone theo user (`000010`) | Sau A, B; theo R3 |
+| | 🔐 3 | Structured logging | Theo R5 |
+| | 🔐 5 → 4 | Chính sách mật khẩu, đổi mật khẩu | 5 trước 4 |
+| | 🔐 11 | Xóa tài khoản (`000011`) | Sau A, B |
+| | 🔐 12 | Quét lỗ hổng thư viện | — |
+| **4. Android** | 🔐 14 | Biometric | Theo R9 |
+| **5. Nặng, dài hạn** | 🔐 15 | SQLCipher | Sau E, 20 (R10) |
+| | 🔐 8, 9, 16, 17 | Mã hóa DB server, secret, pinning, root | — |
+| | ⚙️ H, G, M | Retry job, batch push, chẩn đoán | G cần thiết kế API mới |
 
----
-
-### 2.4 Backend — File `middleware.go`
-
-| Nhánh | Thay đổi |
-|---|---|
-| 🔐 Bảo mật (mục 2) | Thêm `SecurityHeadersMiddleware()` |
-| ⚙️ Scheduling | Không có thay đổi trực tiếp |
-
-**Quy tắc:** Không có xung đột. Bảo mật toàn quyền sở hữu `middleware.go`.
-
----
-
-### 2.5 Android — `TaskEffects.kt`
-
-> [!NOTE]
-> Nhánh Scheduling sửa `TaskEffects.afterLocalWrite` (đề xuất D — filter reminder). Nhánh Bảo mật Android **không** chạm trực tiếp `TaskEffects.kt`, nhưng mã hóa DB (mục 15) ảnh hưởng đến `TaskEntity`.
-
-**Quy tắc:**
-- Nhánh Scheduling hoàn thành D (filter reminder trong `applyReminders`) trước.
-- Nếu Bảo mật cần sửa `TaskEntity` (thêm trường mã hóa), phải thông báo để Scheduling kiểm tra lại filter logic.
+Không cần làm: ⚙️ **D, K, L** (đã đóng, lý do ghi trong tài liệu Scheduling), 🔐 **13** (token đã mã hóa bằng khóa Keystore). 🔐 **10** chỉ cần kiểm tra trên server.
 
 ---
 
-### 2.6 Android — Room Database / `TaskDao`
+## 5. Checklist trước khi commit
 
-> [!CAUTION]
-> Mã hóa DB cục bộ (Bảo mật mục 15, dùng SQLCipher) thay đổi cách Room Database được khởi tạo. Điều này ảnh hưởng đến toàn bộ `SyncEngine`, `SyncWorker`, `ReminderWorker`.
+**Lệnh kiểm tra:**
 
-**Quy tắc:**
-- **Bảo mật** thực hiện SQLCipher migration **sau cùng** trong nhóm Android, sau khi Scheduling hoàn thành D, E, F.
-- Nếu buộc phải làm song song, Scheduling phải test lại `SyncEngine` và `SyncWorker` sau khi Bảo mật tích hợp SQLCipher.
-- Dùng `MasterKey` + `EncryptedSharedPreferences` cho token trước (ít rủi ro) trước khi đổi toàn bộ Room sang SQLCipher.
+```bash
+# Backend (trong backend/)
+go build ./... && go test ./...
 
----
-
-### 2.7 Android — `TodoApplication.kt`
-
-| Nhánh | Thay đổi |
-|---|---|
-| ⚙️ Scheduling (mục F) | Thêm `DigestScheduler.scheduleAll(this)` trong `onCreate()` |
-| 🔐 Bảo mật (mục 14) | Thêm `BiometricPrompt` trigger khi khởi động app |
-
-> [!WARNING]
-> Cả hai đều sửa `TodoApplication.kt` hoặc Activity khởi động. Phải phối hợp để tránh merge conflict.
-
-**Quy tắc:**
-- Thứ tự thực hiện trong `onCreate()`: (1) init dependency → (2) `DigestScheduler.scheduleAll()` → (3) trigger Biometric check.
-- Biometric check nên đặt ở Activity chính (`MainActivity`) thay vì `Application.onCreate()` để tách biệt hoàn toàn.
-
----
-
-### 2.8 Backend — Gemini API / AI prompt
-
-| Nhánh | Thay đổi |
-|---|---|
-| 🔐 Bảo mật (mục 6) | Giới hạn `max=2000` cho `ChatInput.Message` |
-| 🔐 Bảo mật (mục 7) | Thêm `sanitizeForPrompt()` trước khi gọi Gemini |
-| ⚙️ Scheduling (mục A) | Fan-out gọi Gemini song song (memory extraction, daily planning) |
-
-> [!IMPORTANT]
-> Khi Scheduling tăng concurrency gọi Gemini (đề xuất A), các biện pháp bảo mật prompt (mục 6, 7) phải đã được áp dụng trước hoặc cùng lúc — để mỗi goroutine đều dùng prompt đã được sanitize và giới hạn độ dài.
-
-**Quy tắc:**
-- Bảo mật hoàn thành mục 6 và 7 (prompt limit + sanitize) **trước** khi Scheduling refactor fan-out (đề xuất A).
-- Nếu làm song song, Scheduling phải gọi `sanitizeForPrompt()` trong hàm worker goroutine của mình.
-
----
-
-### 2.9 Backend — Structured Logging (`slog`) vs. Log hiện tại
-
-| Nhánh | Thay đổi |
-|---|---|
-| 🔐 Bảo mật (mục 3) | Thay `log.Printf` → `slog` trong auth events |
-| ⚙️ Scheduling (mục A, B) | Giữ `log.Printf` trong scheduler goroutines |
-
-**Quy tắc:**
-- Bảo mật chỉ sửa log trong các file auth (`auth.go`, `auth_usecase.go`).
-- Scheduling tạm giữ `log.Printf` trong `scheduler.go` — sau khi Bảo mật hoàn thiện `slog` wrapper, Scheduling có thể migrate theo.
-- Không mixed `slog` và `log.Printf` trong cùng một function.
-
----
-
-### 2.10 Android — `SyncWorker.kt` và xử lý lỗi HTTP
-
-| Nhánh | Thay đổi |
-|---|---|
-| ⚙️ Scheduling (mục E, I) | Phân biệt lỗi mạng/server, xử lý 429 Retry-After, tăng backoff |
-| 🔐 Bảo mật | Không chạm trực tiếp `SyncWorker`, nhưng SQLCipher ảnh hưởng init |
-
-**Quy tắc:**
-- `SyncWorker.kt` thuộc quyền sở hữu của nhánh Scheduling.
-- Nhánh Bảo mật chỉ được thay đổi `SyncWorker` khi cần báo về SQLCipher init — và phải thông báo trước.
-
----
-
-### 2.11 Android — `SyncScheduler.kt` (Constraint mới)
-
-| Nhánh | Thay đổi |
-|---|---|
-| ⚙️ Scheduling (mục J) | Thêm `requiresBatteryNotLow(true)` vào `Constraints.Builder` |
-| 🔐 Bảo mật | Không có thay đổi |
-
-**Quy tắc:** Không có xung đột. Scheduling toàn quyền sở hữu `SyncScheduler.kt`.
-
-> [!IMPORTANT]
-> **Không được** thêm `NetworkType.UNMETERED` (Wi-Fi only) vào constraint — app Todo phải sync được trên 4G. Chỉ được phép `requiresBatteryNotLow`.
-
----
-
-## 3. Thứ tự thực hiện an toàn
-
-### Giai đoạn 1 — Nền tảng (Không xung đột)
-```
-🔐 Security Headers middleware (mục 2)      ← Làm ngay, file riêng
-🔐 AI Prompt limit max=2000 (mục 6)         ← Làm ngay, 1 dòng
-🔐 Sanitize prompt injection (mục 7)        ← Làm ngay, helper function
-🔐 Android Keystore (mục 13)               ← Độc lập hoàn toàn
-⚙️ Battery constraint SyncScheduler (mục J) ← Làm ngay, 1 dòng, không xung đột
+# Android (trong app/)
+./gradlew testDebugUnitTest
+./gradlew connectedDebugAndroidTest   # cần emulator: bắt buộc khi đổi Room hoặc SyncEngine
 ```
 
-### Giai đoạn 2 — Backend Scheduling (Sau khi prompt đã an toàn)
-```
-⚙️ Fan-out worker pool (mục A)             ← Sau khi mục 6 & 7 xong
-⚙️ Concurrent guard scheduler (mục B)      ← Cùng lúc với A
-⚙️ 429 Retry-After Android (mục I)         ← Độc lập, làm cùng A & B
-```
+**Cả hai nhánh:**
+- [ ] Build và test đạt; nếu bỏ qua test nào thì nói rõ.
+- [ ] Sửa file không thuộc nhánh mình thì đã báo (mục 2).
+- [ ] Migration đúng số, đủ `.up`/`.down` (R2).
+- [ ] Cập nhật cột "Hiện trạng" trong hai tài liệu đề xuất và `README`/`BAO-MAT.md` nếu hành vi thay đổi.
 
-### Giai đoạn 3 — Auth & DB Schema (Phối hợp cẩn thận)
-```
-🔐 Account Lockout — migration 000009 (mục 1)
-⚙️ Per-user Timezone — migration 000010 (mục C)
-🔐 Soft Delete — migration 000011 (mục 11)
-🔐 Structured Logging slog (mục 3)          ← Sau khi scheduler refactor xong
-```
+**🔐 Bảo mật:**
+- [ ] Không có dữ liệu nhạy cảm trong log (R5).
+- [ ] Xử lý prompt áp dụng cho cả job nền (R7).
+- [ ] Đổi `UserRepository` thì đã cập nhật mock (R3).
+- [ ] SQLCipher: đã báo Scheduling và kiểm tra các nơi mở database (R10).
 
-### Giai đoạn 4 — Android Worker & UI
-```
-⚙️ Reminder filter O(N) (mục D)
-⚙️ SyncWorker backoff + phân biệt lỗi (mục E)
-⚙️ DigestWorker fallback (mục F)
-⚙️ Dispatchers review (mục K)
-🔐 Biometric auth (mục 14) — đặt ở MainActivity
-```
-
-### Giai đoạn 5 — Nặng & Dài hạn (Làm sau cùng)
-```
-🔐 SQLCipher Room DB encryption (mục 15)    ← Sau D, E, F
-🔐 Certificate Pinning (mục 16)
-🔐 At-rest Encryption DB backend (mục 8)
-⚙️ Batch push API (mục G)                  ← Cần thiết kế API mới
-⚙️ PUSH checkpoint (mục L)
-⚙️ Work Analytics (mục M)
-```
-
----
-
-## 4. Quy tắc chung bắt buộc cho AI
-
-> [!IMPORTANT]
-> Đọc và tuân thủ toàn bộ các quy tắc dưới đây trước mỗi thay đổi.
-
-1. **Kiểm tra file trước khi sửa:** Trước khi sửa bất kỳ file nào (`scheduler.go`, `auth.go`, `middleware.go`, `TodoApplication.kt`, `TaskEffects.kt`, `SyncWorker.kt`, `SyncScheduler.kt`), đọc nội dung hiện tại để tránh ghi đè thay đổi của nhánh kia.
-
-2. **Migration số thứ tự:** Luôn `ls` hoặc `dir` thư mục `backend/migrations/` để xác định số migration tiếp theo trước khi tạo file mới.
-
-3. **Interface `userRepo`:** Mọi thay đổi vào interface `UserRepository` phải được review ở cả hai nhánh vì Scheduling dùng `ListActiveUserIDs` và Bảo mật thêm nhiều method mới.
-
-4. **Gemini rate limit:** Khi Scheduling tăng concurrency, luôn giữ `maxConcurrent ≤ 10` để không vi phạm rate limit Gemini (60 req/phút). Bảo mật đảm bảo mỗi call đã qua `sanitizeForPrompt()`.
-
-5. **Test sau mỗi giai đoạn:** Sau mỗi giai đoạn, chạy:
-   - Backend: `go build ./...` và `go test ./...`
-   - Android: Build và chạy unit test Room/WorkManager
-
-6. **Không xóa log cũ đột ngột:** Khi Bảo mật migrate sang `slog`, không xóa toàn bộ `log.Printf` trong `scheduler.go` — để Scheduling tự migrate log của mình sau.
-
-7. **SQLCipher là thay đổi breaking:** Khi tích hợp SQLCipher (mục 15), toàn bộ Room Database cần được re-initialize. Báo cho nhánh Scheduling để kiểm tra `SyncWorker` và `ReminderWorker`.
-
-8. **Biometric không block startup:** Biometric prompt (mục 14) phải không chặn `Application.onCreate()` — đặt tại `MainActivity.onResume()` hoặc `onStart()`.
-
-9. **Không dùng Wi-Fi only constraint:** Tuyệt đối không thêm `NetworkType.UNMETERED` vào `SyncScheduler` — chỉ được dùng `requiresBatteryNotLow`. App Todo phải hoạt động trên mọi kết nối mạng.
-
-10. **429 Retry-After là ưu tiên cao:** Xử lý 429 phải hoàn thành trước khi Scheduling tăng concurrency Gemini (mục A) — để không flood request khi bị rate limit.
-
----
-
-## 5. File sở hữu rõ ràng
-
-| File / Thư mục | Nhánh sở hữu | Nhánh kia cần xin phép |
-|---|---|---|
-| `backend/internal/middleware/middleware.go` | 🔐 Bảo mật | ⚙️ Scheduling phải báo trước |
-| `backend/internal/usecase/auth*.go` | 🔐 Bảo mật | ⚙️ Scheduling chỉ đọc |
-| `backend/internal/infrastructure/worker/scheduler.go` | ⚙️ Scheduling | 🔐 Bảo mật chỉ thêm log sau |
-| `backend/migrations/` | Chung — đánh số tuần tự | Cả hai cần phối hợp |
-| `android/data/sync/SyncEngine.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi TaskEntity |
-| `android/data/sync/SyncWorker.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi DB init |
-| `android/data/sync/SyncScheduler.kt` | ⚙️ Scheduling | 🔐 Không chạm |
-| `android/data/notifications/DigestWorker.kt` | ⚙️ Scheduling | — |
-| `android/data/notifications/ReminderWorker.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi DB init |
-| `android/data/repository/TaskEffects.kt` | ⚙️ Scheduling | 🔐 Báo khi đổi TaskEntity |
-| `android/security/` (mới) | 🔐 Bảo mật | — |
-| `android/MainActivity.kt` | 🔐 Bảo mật (Biometric) | ⚙️ Scheduling dùng Application |
-| `android/TodoApplication.kt` | Chung | Cả hai cần phối hợp |
-
----
-
-## 6. Checklist trước khi commit
-
-### Nhánh Bảo mật kiểm tra:
-- [ ] Migration lockout đã có số thứ tự đúng (không trùng timezone migration)?
-- [ ] `slog` chỉ được thêm vào file auth, không sửa `scheduler.go`?
-- [ ] `sanitizeForPrompt()` đã được apply trước khi Scheduling fan-out Gemini?
-- [ ] SQLCipher migration đã thông báo cho Scheduling?
-- [ ] Biometric prompt đặt ở Activity, không phải `Application.onCreate()`?
-
-### Nhánh Scheduling kiểm tra:
-- [ ] `maxConcurrent` trong fan-out đã tham chiếu Gemini rate limit (≤ 10)?
-- [ ] Mục I (429 Retry-After) đã hoàn thành trước khi tăng concurrency Gemini?
-- [ ] Migration timezone đã có số thứ tự đúng (không trùng lockout migration)?
-- [ ] `ListActiveUserIDs` không bị conflict với method mới của Bảo mật trong `userRepo`?
-- [ ] `DigestScheduler.scheduleAll()` trong Application không conflict với Biometric?
-- [ ] Sau khi Bảo mật làm SQLCipher, đã test lại SyncWorker và ReminderWorker?
-- [ ] `SyncScheduler` chỉ dùng `requiresBatteryNotLow`, không dùng `UNMETERED`?
+**⚙️ Scheduling:**
+- [ ] Số worker ≤ 10, có rate limiter và xử lý hết hạn mức (R6).
+- [ ] Không có `UNMETERED` trong constraint (R8).

@@ -1,6 +1,6 @@
 # Đề xuất cải thiện Bảo mật
 
-> Đối chiếu với mã nguồn tại commit `b5441f8` (30/11/2026).
+> Đối chiếu với mã nguồn tại commit `b5441f8` (30/11/2026). Mục 18 và 19 được vá sau commit đó.
 > Các lớp bảo mật đang có: [BAO-MAT.md](BAO-MAT.md). Thứ tự làm và phối hợp với nhánh Scheduling: [QUY-TAC-LIEN-KET-CONG-VIEC.md](QUY-TAC-LIEN-KET-CONG-VIEC.md).
 >
 > Số mục là mã cố định (tài liệu khác tham chiếu theo số). Mục mới thêm vào cuối dãy số, không đánh số lại.
@@ -11,8 +11,6 @@
 
 | Mục | Đề xuất | Phạm vi | Ưu tiên | Độ khó | Hiện trạng |
 |---|---|---|---|---|---|
-| [18](#m18) | Kiểm tra chủ sở hữu khi xóa trí nhớ AI | Backend | 🔴 Cao | ⭐ | Chưa làm |
-| [19](#m19) | Đóng cổng database, bắt buộc mật khẩu DB | Hạ tầng | 🔴 Cao | ⭐ | Mới có cảnh báo trong tài liệu |
 | [1](#m1) | Khóa tài khoản sau nhiều lần đăng nhập sai | Backend | 🔴 Cao | ⭐⭐ | Chưa làm (mới chặn theo IP) |
 | [2](#m2) | Security Headers | Backend | 🔴 Cao | ⭐ | Chưa làm |
 | [3](#m3) | Structured Logging và Audit Trail | Backend | 🔴 Cao | ⭐⭐ | Chưa làm |
@@ -29,6 +27,8 @@
 | [9](#m9) | Quản lý secret | Hạ tầng | 🟡 Thấp | ⭐⭐ | Dùng `.env` (đã gitignore) |
 | [16](#m16) | Certificate Pinning | Android | 🟡 Thấp | ⭐⭐ | Chưa làm |
 | [17](#m17) | Phát hiện thiết bị root | Android | 🟡 Thấp | ⭐ | Chưa làm |
+| [18](#m18) | Kiểm tra chủ sở hữu khi xóa trí nhớ AI | Backend | ✅ Đã vá | ⭐ | Đã sửa code, **cần deploy** |
+| [19](#m19) | Đóng cổng database, bắt buộc mật khẩu DB | Hạ tầng | ✅ Đã vá | ⭐ | Đã sửa compose, **cần deploy** |
 | [10](#m10) | HTTPS/TLS | Hạ tầng | ✅ Kiểm tra lại | ⭐ | Đã có hướng dẫn triển khai |
 | [13](#m13) | Bảo vệ token bằng Android Keystore | Android | ✅ Đã có | — | Đang dùng |
 
@@ -37,50 +37,6 @@ Thứ tự ưu tiên thể hiện mức rủi ro. Thứ tự thực hiện (có 
 ---
 
 ## 🔴 Ưu tiên cao
-
-<a id="m18"></a>
-### 18. Kiểm tra chủ sở hữu khi xóa trí nhớ AI
-
-**Vấn đề:** `DELETE /ai/memories/:id` chỉ kiểm tra `id` đúng định dạng UUID rồi xóa trong Qdrant ([router.go](../backend/internal/infrastructure/router/router.go), `handleDeleteMemory`; [qdrant.go](../backend/internal/infrastructure/qdrant/qdrant.go), `Delete`). Người dùng đã đăng nhập mà biết ID thì xóa được trí nhớ của người khác. UUID khó đoán, nhưng đây vẫn là lỗi thiếu phân quyền.
-
-**Giải pháp:** Đổi interface thành `Delete(ctx, userID, id string)` trong [memory.go](../backend/internal/domain/memory.go) và xóa theo bộ lọc:
-
-```go
-payload := map[string]any{"filter": map[string]any{"must": []map[string]any{
-    {"has_id": []string{id}},
-    {"key": "user_id", "match": map[string]any{"value": userID}},
-}}}
-```
-
-**Hoàn thành khi:** có test chứng minh user A không xóa được trí nhớ của user B. Gọi xóa ID không thuộc mình vẫn trả thành công (không lộ ID có tồn tại hay không).
-
-<a id="m19"></a>
-### 19. Đóng cổng database, bắt buộc mật khẩu DB
-
-**Vấn đề:** [docker-compose.prod.yml](../backend/docker-compose.prod.yml) publish Postgres (`5432`), Qdrant (`6333`, `6334`) và API (`8080`) trên mọi giao diện mạng. Qdrant không cấu hình xác thực. Container Postgres dùng mật khẩu mặc định `postgrespassword` nếu thiếu `DB_PASSWORD`. Cổng do Docker publish thường không bị `ufw` chặn. [DEPLOYMENT.md](../backend/DEPLOYMENT.md) đã cảnh báo nhưng file compose chưa sửa.
-
-**Giải pháp:**
-
-```yaml
-services:
-  postgres:
-    environment:
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
-    ports:
-      - "127.0.0.1:5432:5432"
-  qdrant:
-    ports:
-      - "127.0.0.1:6333:6333"
-      - "127.0.0.1:6334:6334"
-  api:
-    ports:
-      - "127.0.0.1:${PORT:-8080}:8080"   # chỉ Nginx trên host gọi vào
-```
-
-> [!WARNING]
-> Đổi `DB_PASSWORD` không đổi mật khẩu của volume Postgres đã tạo. Phải chạy `ALTER USER ... PASSWORD ...` trong database trước.
-
-**Hoàn thành khi:** từ máy khác không kết nối được tới `5432`, `6333`, `6334`, `8080`; app vẫn dùng được qua HTTPS.
 
 <a id="m1"></a>
 ### 1. Khóa tài khoản sau nhiều lần đăng nhập sai
@@ -413,14 +369,34 @@ govulncheck ./...
 
 ---
 
-## ✅ Đã có, chỉ cần theo dõi
+## ✅ Đã vá hoặc đã có
+
+<a id="m18"></a>
+### 18. Kiểm tra chủ sở hữu khi xóa trí nhớ AI
+
+**Lỗi đã vá:** `DELETE /ai/memories/:id` trước đây xóa theo `id` mà không kiểm tra chủ sở hữu.
+
+**Cách vá:** `MemoryRepository.Delete(ctx, userID, id)` ([memory.go](../backend/internal/domain/memory.go)); [qdrant.go](../backend/internal/infrastructure/qdrant/qdrant.go) xóa theo bộ lọc `has_id` và `user_id`. Xóa ID không thuộc mình vẫn trả thành công. Test: [memory_delete_test.go](../backend/internal/infrastructure/router/memory_delete_test.go).
+
+**Còn lại:** test dùng Qdrant giả lập, chưa chạy trên Qdrant thật. Trước hoặc ngay sau khi deploy, xóa thử một trí nhớ trong app và xác nhận nó biến mất.
+
+<a id="m19"></a>
+### 19. Đóng cổng database, bắt buộc mật khẩu DB
+
+**Lỗi đã vá:** [docker-compose.prod.yml](../backend/docker-compose.prod.yml) trước đây mở các cổng database và API trên mọi giao diện mạng, và dùng mật khẩu mặc định nếu thiếu `DB_PASSWORD`.
+
+**Cách vá:** mọi cổng chỉ mở trên `127.0.0.1` (API đổi được bằng `API_BIND`); thiếu `DB_PASSWORD` thì Compose từ chối chạy.
+
+**Còn lại trên server:**
+1. Đổi mật khẩu trong database nếu đang dùng giá trị mặc định (xem [DEPLOYMENT.md](../backend/DEPLOYMENT.md), mục 3). Compose chỉ kiểm tra biến có giá trị, không kiểm tra độ mạnh.
+2. Deploy, rồi từ máy khác xác nhận không kết nối được tới `5432`, `6333`, `6334`, `8080`.
 
 <a id="m10"></a>
 ### 10. HTTPS/TLS
 
 **Hiện trạng:** [DEPLOYMENT.md](../backend/DEPLOYMENT.md) hướng dẫn Nginx + Let's Encrypt, redirect HTTP → HTTPS. App dùng `https://` và bản release chặn HTTP.
 
-**Còn lại:** kiểm tra trên server thật (TLS 1.2/1.3, `certbot renew --dry-run`) và đóng cổng `8080` theo mục 19.
+**Còn lại:** kiểm tra trên server thật (TLS 1.2/1.3, `certbot renew --dry-run`) và deploy cấu hình cổng ở mục 19.
 
 <a id="m13"></a>
 ### 13. Bảo vệ token bằng Android Keystore

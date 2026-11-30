@@ -21,7 +21,8 @@ type MemoryRepository interface {
 	// MaxSimilarity trả về điểm tương đồng cao nhất giữa vector và các trí nhớ hiện có của user
 	// (thang Cosine: càng gần 1 càng giống). Trả về 0 nếu user chưa có trí nhớ nào.
 	MaxSimilarity(ctx context.Context, userID string, vector []float32) (float64, error)
-	Delete(ctx context.Context, id string) error
+	// Delete xóa trí nhớ id CHỈ KHI nó thuộc userID. Không có gì để xóa (id lạ hoặc của người khác) vẫn trả nil.
+	Delete(ctx context.Context, userID, id string) error
 	List(ctx context.Context, userID string) ([]*MemoryItem, error)
 }
 

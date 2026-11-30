@@ -59,13 +59,21 @@ Các giá trị **bắt buộc** phải chỉnh trong `.env`:
 | :--- | :--- |
 | `GEMINI_API_KEY` | Khóa Google Gemini — thiếu thì các tính năng AI lỗi |
 | `JWT_SECRET` | Đặt chuỗi ngẫu nhiên dài, an toàn (vd `openssl rand -hex 32`) |
-| `DB_PASSWORD` | Mật khẩu Postgres mạnh |
+| `DB_PASSWORD` | Mật khẩu Postgres mạnh (vd `openssl rand -hex 24`) — thiếu thì Docker Compose từ chối chạy |
+| `API_BIND` | **Để trống** trên server: API chỉ nghe ở `127.0.0.1`, Nginx chuyển tiếp vào |
 | `DB_HOST=postgres` | **Giữ nguyên** — API kết nối DB qua Docker network nội bộ |
 | `QDRANT_HOST=qdrant` | **Giữ nguyên** |
 
 ---
 
 ## 3. Khởi chạy các container & chạy Migrations
+
+> **Nâng cấp server đang chạy với mật khẩu mặc định:** đổi `DB_PASSWORD` trong `.env` **không** đổi mật khẩu
+> của database đã tạo. Đổi trong database trước (thay `postgres` nếu `DB_USER` khác):
+> ```bash
+> docker exec -it prod-postgres psql -U postgres -c '\password postgres'
+> ```
+> Sau đó ghi đúng mật khẩu mới vào `.env` rồi chạy lệnh bên dưới. API gián đoạn trong lúc tạo lại container.
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d --build
@@ -246,7 +254,8 @@ docker compose -f docker-compose.prod.yml restart api
 
 ## 8. Ghi chú Bảo mật
 
-- 🔒 **Đừng mở** cổng `5432` (Postgres), `6333`/`6334` (Qdrant) trong Security Group. Chỉ mở `22`, `80`, `443`. Tốt hơn nữa: sửa `docker-compose.prod.yml` để bind các cổng DB về `127.0.0.1` (vd `"127.0.0.1:5432:5432"`) — API vẫn kết nối bình thường qua Docker network nội bộ.
+- 🔒 `docker-compose.prod.yml` chỉ mở các cổng `5432` (Postgres), `6333`/`6334` (Qdrant) và `8080` (API) trên `127.0.0.1`. Security Group vẫn chỉ nên mở `22`, `80`, `443`. Cần vào database từ máy khác thì dùng SSH tunnel: `ssh -L 5432:127.0.0.1:5432 user@server`.
+- Kiểm tra sau khi deploy, chạy từ **máy khác**: `curl -m 5 http://<IP_server>:6333/collections` và `curl -m 5 http://<IP_server>:8080/healthz` đều phải không kết nối được.
 - 🔑 `JWT_SECRET` phải là chuỗi ngẫu nhiên mạnh và **không commit** vào git (`.env` nằm trong `.gitignore`).
 - 🔁 Certbot tự gia hạn chứng chỉ; kiểm tra định kỳ bằng `sudo certbot renew --dry-run`.
 

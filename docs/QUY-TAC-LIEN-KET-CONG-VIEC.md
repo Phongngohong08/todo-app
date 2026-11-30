@@ -92,8 +92,8 @@ Xong một giai đoạn và test đạt mới sang giai đoạn sau. Các việc
 
 | Giai đoạn | Mục | Nội dung | Điều kiện |
 |---|---|---|---|
-| **0. Vá ngay** | 🔐 18 | Phân quyền xóa trí nhớ | — |
-| | 🔐 19 | Đóng cổng database | Đổi mật khẩu DB trên server trước khi deploy |
+| **0. Vá ngay** | 🔐 18 | Phân quyền xóa trí nhớ | ✅ Xong code, chờ deploy |
+| | 🔐 19 | Đóng cổng database | ✅ Xong code; đổi mật khẩu DB trên server trước khi deploy |
 | **1. Nền tảng** | 🔐 2 | Security Headers | — |
 | | 🔐 6, 7 | Giới hạn và kiểm tra dữ liệu AI | Theo R7 |
 | | 🔐 20 | Loại database khỏi backup | — |

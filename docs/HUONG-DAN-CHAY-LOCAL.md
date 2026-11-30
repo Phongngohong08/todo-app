@@ -74,6 +74,10 @@ Các biến quan trọng nhất cần lưu ý:
 # Cổng API
 PORT=8080
 
+# Mở cổng API cho thiết bị khác trong mạng (điện thoại thật, Genymotion) khi chạy bằng
+# docker-compose.prod.yml. Chỉ dùng máy ảo Android Studio (AVD) thì để trống.
+API_BIND=
+
 # BẮT BUỘC: Chuỗi bí mật >= 32 ký tự dùng để ký JWT.
 # Nếu để trống hoặc quá ngắn, API sẽ từ chối khởi động.
 JWT_SECRET=dbd0f20b223ad384244bf842fe65380526a12a21bd42caef72b98c836ba98853
@@ -130,7 +134,7 @@ GEMINI_MODEL=gemini-2.5-flash
    ```powershell
    docker compose -f docker-compose.prod.yml ps
    ```
-   Bạn sẽ thấy 3 container:
+   Bạn sẽ thấy 3 container (cổng database chỉ truy cập được từ chính máy này; cổng API theo `API_BIND`):
    * `prod-postgres`: Đang lắng nghe ở port `5432` *(Healthy)*.
    * `prod-qdrant`: Đang lắng nghe ở port `6333` và `6334`.
    * `prod-api`: Đang lắng nghe ở port `8080` *(Healthy)*.
@@ -230,7 +234,8 @@ Mở tệp [app/app/src/main/java/com/example/todoapplication/data/api/NetworkCl
      ```kotlin
      private const val BASE_URL = "http://10.0.6.4:8080/api/v1/"
      ```
-  3. Kiểm tra tệp [app/app/src/debug/res/xml/network_security_config.xml](file:///d:/Documents/Lap_trinh/todo-app/app/app/src/debug/res/xml/network_security_config.xml), đảm bảo IP máy tính của bạn đã được cho phép truy cập HTTP không mã hóa (Cleartext Traffic).
+  3. Đặt `API_BIND=0.0.0.0` trong `backend/.env` rồi chạy lại `docker compose -f docker-compose.prod.yml up -d` (mặc định API chỉ nghe ở `127.0.0.1`).
+  4. Kiểm tra tệp [app/app/src/debug/res/xml/network_security_config.xml](file:///d:/Documents/Lap_trinh/todo-app/app/app/src/debug/res/xml/network_security_config.xml), đảm bảo IP máy tính của bạn đã được cho phép truy cập HTTP không mã hóa (Cleartext Traffic).
 
 ---
 
@@ -336,7 +341,7 @@ Khi khởi chạy ứng dụng lần đầu, bạn hãy kiểm tra các luồng 
 * **Nguyên nhân:** Dùng sai địa chỉ `BASE_URL` trong [NetworkClient.kt](file:///d:/Documents/Lap_trinh/todo-app/app/app/src/main/java/com/example/todoapplication/data/api/NetworkClient.kt).
 * **Khắc phục:** 
   * Nếu dùng máy ảo Android Studio, hãy chắc chắn `BASE_URL = "http://10.0.2.2:8080/api/v1/"`.
-  * Nếu dùng điện thoại thật, kiểm tra xem máy tính và điện thoại có chung mạng Wi-Fi không và đã mở firewall cho cổng `8080` chưa.
+  * Nếu dùng điện thoại thật, kiểm tra xem máy tính và điện thoại có chung mạng Wi-Fi không, đã đặt `API_BIND=0.0.0.0` (khi chạy Docker) và đã mở firewall cho cổng `8080` chưa.
 
 ### Lỗi 2: Backend từ chối khởi động báo lỗi JWT_SECRET
 * **Nguyên nhân:** Biến `JWT_SECRET` trong file `.env` bị trống, là giá trị mẫu hoặc ngắn hơn 32 ký tự.

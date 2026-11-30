@@ -759,7 +759,7 @@ func (rm *RouteManager) handleDeleteMemory(c *gin.Context) {
 		return
 	}
 
-	if err := rm.memoryRepo.Delete(c.Request.Context(), id); err != nil {
+	if err := rm.memoryRepo.Delete(c.Request.Context(), c.GetString("userID"), id); err != nil {
 		respondError(c, err)
 		return
 	}

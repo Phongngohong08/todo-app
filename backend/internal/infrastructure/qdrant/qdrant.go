@@ -266,13 +266,19 @@ func (c *QdrantClient) MaxSimilarity(ctx context.Context, userID string, vector 
 	return searchRes.Result[0].Score, nil
 }
 
-// Delete xóa một trí nhớ theo id.
-// Ví dụ: Delete(ctx, "a1b2")  → gỡ điểm "a1b2" khỏi collection.
-func (c *QdrantClient) Delete(ctx context.Context, id string) error {
+// Delete xóa một trí nhớ của đúng user. Xóa theo bộ lọc (id VÀ user_id) thay vì chỉ theo id,
+// để người dùng không xóa được trí nhớ của người khác.
+// Ví dụ: Delete(ctx, "u1", "a1b2")  → gỡ điểm "a1b2" nếu nó thuộc "u1".
+func (c *QdrantClient) Delete(ctx context.Context, userID, id string) error {
 	url := fmt.Sprintf("%s/collections/%s/points/delete?wait=true", c.baseURL, c.collection)
 
 	payload := map[string]interface{}{
-		"points": []string{id},
+		"filter": map[string]interface{}{
+			"must": []map[string]interface{}{
+				{"has_id": []string{id}},
+				{"key": "user_id", "match": map[string]interface{}{"value": userID}},
+			},
+		},
 	}
 	bodyBytes, _ := json.Marshal(payload)
 

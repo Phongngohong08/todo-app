@@ -72,7 +72,7 @@ type testServer struct {
 	users  *memUserRepo
 }
 
-func newTestServer(t *testing.T, opts Options) *testServer {
+func newTestServer(t *testing.T, opts Options, overrides ...func(*Dependencies)) *testServer {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
@@ -87,7 +87,11 @@ func newTestServer(t *testing.T, opts Options) *testServer {
 		t.Fatal(err)
 	}
 
-	rm := NewRouteManager(Dependencies{Auth: authUC, Tasks: task.NewTaskUseCase(nil, time.UTC), UserRepo: users}, opts)
+	deps := Dependencies{Auth: authUC, Tasks: task.NewTaskUseCase(nil, time.UTC), UserRepo: users}
+	for _, override := range overrides {
+		override(&deps)
+	}
+	rm := NewRouteManager(deps, opts)
 	engine, err := rm.SetupRouter()
 	if err != nil {
 		t.Fatal(err)

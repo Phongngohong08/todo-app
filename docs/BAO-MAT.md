@@ -135,7 +135,14 @@ Server **từ chối khởi động** nếu phát hiện cấu hình không an t
 
 ---
 
-## 7. Sơ đồ các lớp bảo mật
+## 7. Phân quyền dữ liệu và mạng
+
+- Task, lịch trình, danh mục và trí nhớ AI được truy cập theo `userID` lấy từ access token. Xóa trí nhớ AI lọc theo cả `id` **và** `user_id`; xóa ID không thuộc mình vẫn trả thành công nhưng không xóa gì.
+- `docker-compose.prod.yml` chỉ mở cổng Postgres, Qdrant và API trên `127.0.0.1` (API đổi được bằng `API_BIND`), và từ chối chạy nếu thiếu `DB_PASSWORD`.
+
+---
+
+## 8. Sơ đồ các lớp bảo mật
 
 ```mermaid
 flowchart TD
@@ -178,6 +185,8 @@ flowchart TD
 | Input validation (binding + thủ công) | ✅ Có |
 | CORS whitelist | ✅ Có |
 | Trusted proxy control | ✅ Có |
+| Kiểm tra chủ sở hữu khi xóa trí nhớ AI | ✅ Có |
+| Cổng database chỉ mở nội bộ, bắt buộc mật khẩu DB | ✅ Có (cấu hình production) |
 | Config validation at startup | ✅ Có |
 | Rate limiter distributed (Redis) | ⚠️ Chưa có (cần nếu scale nhiều instance) |
 | HTTPS / TLS termination | ⚠️ Do reverse proxy (Nginx) đảm nhiệm |

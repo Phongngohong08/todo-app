@@ -4,10 +4,12 @@ services:
     container_name: prod-postgres
     environment:
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgrespassword}
+      # Bắt buộc đặt trong .env — không dùng mật khẩu mặc định
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set in .env}
       POSTGRES_DB: ${DB_NAME:-todo_db}
+    # Cổng database chỉ mở trên máy chủ (127.0.0.1); API truy cập qua Docker network nội bộ
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     volumes:
       - postgres_prod_data:/var/lib/postgresql/data
     restart: unless-stopped
@@ -21,8 +23,9 @@ services:
     image: qdrant/qdrant:v1.9.0
     container_name: prod-qdrant
     ports:
-      - "6333:6333"
-      - "6334:6334"
+      # Qdrant không có xác thực → không bao giờ mở ra ngoài
+      - "127.0.0.1:6333:6333"
+      - "127.0.0.1:6334:6334"
     volumes:
       - qdrant_prod_data:/qdrant/storage
     restart: unless-stopped
@@ -34,7 +37,8 @@ services:
     container_name: prod-api
     command: ["/app/api"]
     ports:
-      - "${PORT:-8080}:8080"
+      # Mặc định chỉ Nginx trên máy chủ gọi vào. Chạy local cho điện thoại cùng Wi-Fi: đặt API_BIND=0.0.0.0
+      - "${API_BIND:-127.0.0.1}:${PORT:-8080}:8080"
     environment:
       - PORT=8080
       - GIN_MODE=release

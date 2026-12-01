@@ -117,6 +117,7 @@ func (rm *RouteManager) SetupRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 
+	r.Use(SecurityHeadersMiddleware())
 	if len(rm.opts.CORSAllowedOrigins) > 0 {
 		r.Use(CORSMiddleware(rm.opts.CORSAllowedOrigins))
 	}

@@ -56,6 +56,7 @@ Nhánh không sở hữu phải báo trước khi sửa. Tiền tố **`APP/`** 
 | `backend/internal/domain/user.go`, `infrastructure/db/user_repository.go` | 🔐 | Xem R3 |
 | `backend/internal/domain/memory.go`, `infrastructure/qdrant/` | 🔐 | Mục 11, 18 |
 | `backend/internal/infrastructure/gemini/` | 🔐 | ⚙️ báo trước nếu thêm rate limiter (R6) |
+| `backend/internal/usecase/aicontext/` | 🔐 | Job nền đi qua `planUC.Generate` nên đã được áp dụng |
 | `backend/internal/infrastructure/worker/scheduler.go` | ⚙️ | 🔐 chỉ thêm job xóa tài khoản (mục 11) **sau khi** A, B xong |
 | `backend/cmd/api/main.go` | Chung | Mục 3 và B cùng sửa |
 | `backend/migrations/` | Chung | Xem R2 |
@@ -94,9 +95,9 @@ Xong một giai đoạn và test đạt mới sang giai đoạn sau. Các việc
 |---|---|---|---|
 | **0. Vá ngay** | 🔐 18 | Phân quyền xóa trí nhớ | ✅ Xong code, chờ deploy |
 | | 🔐 19 | Đóng cổng database | ✅ Xong code; đổi mật khẩu DB trên server trước khi deploy |
-| **1. Nền tảng** | 🔐 2 | Security Headers | — |
-| | 🔐 6, 7 | Giới hạn và kiểm tra dữ liệu AI | Theo R7 |
-| | 🔐 20 | Loại database khỏi backup | — |
+| **1. Nền tảng** | 🔐 2 | Security Headers | ✅ Xong code |
+| | 🔐 6, 7 | Giới hạn và kiểm tra dữ liệu AI | ✅ Xong code |
+| | 🔐 20 | Loại database khỏi backup | ✅ Xong code |
 | | ⚙️ J | Constraint pin yếu | Theo R8 |
 | **2. Scheduling** | ⚙️ F | Digest không bị hủy khi mở app | Tái hiện trước khi sửa |
 | | ⚙️ B → A | Chống chạy trùng, rồi worker pool | A theo R6 |

@@ -3,7 +3,13 @@
    QUAN TRỌNG: todo_app_prefs được mã hóa bằng EncryptedSharedPreferences, khóa nằm trong
    Android Keystore và KHÔNG được backup. Nếu backup file mã hóa rồi restore sang máy khác,
    khóa không còn -> không giải mã được -> app crash khi khởi động. Vì vậy phải loại trừ.
+
+   Database todo_local.db (task, lịch sử chat) cũng bị loại: không đưa nội dung lên cloud, và tránh khôi phục
+   dữ liệu + con trỏ đồng bộ cũ khi chưa đăng nhập. Dữ liệu đã đồng bộ tải lại từ server sau khi đăng nhập.
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="todo_app_prefs.xml"/>
+    <exclude domain="database" path="todo_local.db"/>
+    <exclude domain="database" path="todo_local.db-wal"/>
+    <exclude domain="database" path="todo_local.db-shm"/>
 </full-backup-content>

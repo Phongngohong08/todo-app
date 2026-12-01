@@ -1,6 +1,6 @@
 # Cơ chế Bảo mật (Security Overview)
 
-> Tài liệu mô tả toàn bộ các lớp bảo mật đang được áp dụng trong backend của **TaskFlow AI**.
+> Tài liệu mô tả các lớp bảo mật đang được áp dụng trong **TaskFlow AI** (chủ yếu là backend).
 
 ---
 
@@ -142,7 +142,37 @@ Server **từ chối khởi động** nếu phát hiện cấu hình không an t
 
 ---
 
-## 8. Sơ đồ các lớp bảo mật
+## 8. HTTP Security Headers
+
+Mọi phản hồi có `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Strict-Transport-Security: max-age=31536000; includeSubDomains`, `Referrer-Policy: no-referrer`, `Permissions-Policy: geolocation=(), microphone=(), camera=()`.
+
+---
+
+## 9. Dữ liệu gửi sang AI
+
+| Biện pháp | Chi tiết |
+|---|---|
+| Giới hạn khối lượng | Tối đa 100 task, 50 trí nhớ, 200 log; cắt độ dài từng trường; tin nhắn chat ≤ 2.000 ký tự |
+| Tối thiểu hóa | Chỉ gửi trường mô hình cần, không gửi `user_id` |
+| Tách dữ liệu và chỉ dẫn | Dữ liệu người dùng nằm trong khối JSON `<user_data>` ở lượt `user` |
+| Kiểm tra đầu ra | Lịch trình và hành động đề xuất được lọc theo danh sách task đã gửi |
+| Người dùng quyết định | Hành động AI Coach chỉ áp dụng khi bấm xác nhận |
+
+Các biện pháp này giảm rủi ro prompt injection, không loại bỏ hoàn toàn.
+
+**File liên quan:** [`gemini/prompt.go`](../backend/internal/infrastructure/gemini/prompt.go), [`usecase/aicontext`](../backend/internal/usecase/aicontext/tasks.go)
+
+---
+
+## 10. Dữ liệu trên thiết bị (Android)
+
+- Token lưu trong `EncryptedSharedPreferences` (khóa trong Android Keystore).
+- File token và database cục bộ bị loại khỏi Auto Backup và chuyển máy.
+- Database cục bộ chưa được mã hóa.
+
+---
+
+## 11. Sơ đồ các lớp bảo mật
 
 ```mermaid
 flowchart TD
@@ -188,5 +218,9 @@ flowchart TD
 | Kiểm tra chủ sở hữu khi xóa trí nhớ AI | ✅ Có |
 | Cổng database chỉ mở nội bộ, bắt buộc mật khẩu DB | ✅ Có (cấu hình production) |
 | Config validation at startup | ✅ Có |
+| HTTP Security Headers | ✅ Có |
+| Giới hạn và tách dữ liệu gửi sang AI | ✅ Có |
+| Database Android loại khỏi sao lưu | ✅ Có |
+| Database Android mã hóa | ⚠️ Chưa có |
 | Rate limiter distributed (Redis) | ⚠️ Chưa có (cần nếu scale nhiều instance) |
 | HTTPS / TLS termination | ⚠️ Do reverse proxy (Nginx) đảm nhiệm |

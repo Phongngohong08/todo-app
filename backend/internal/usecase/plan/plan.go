@@ -2,9 +2,14 @@ package plan
 
 import (
 	"context"
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 	"todo-backend/internal/domain"
+	"todo-backend/internal/usecase/aicontext"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -39,6 +44,9 @@ func NewPlanUseCase(
 
 // MaxPlanSlots giới hạn số khung giờ người dùng lưu tay (một ngày không cần nhiều hơn).
 const MaxPlanSlots = 48
+
+// maxSlotTitleBytes: tên khung giờ dài nhất mà normalizeSlots chấp nhận.
+const maxSlotTitleBytes = 255
 
 // SaveEdited lưu lịch người dùng đã chỉnh tay (đổi giờ, bỏ khung). Khung giờ phải hợp lệ và không chồng nhau;
 // được sắp lại theo giờ bắt đầu.
@@ -95,6 +103,62 @@ func normalizeSlots(slots []domain.PlanSlot) ([]domain.PlanSlot, error) {
 		}
 	}
 	return out, nil
+}
+
+// sanitizeAISlots bỏ khung do AI trả về nếu sai định dạng giờ, kết thúc không sau bắt đầu, trỏ tới việc không
+// nằm trong danh sách đã gửi, hoặc chồng lên khung trước. Kết quả sắp theo giờ bắt đầu, tối đa MaxPlanSlots và
+// luôn qua được normalizeSlots (để người dùng sửa rồi lưu lại được).
+func sanitizeAISlots(slots []domain.PlanSlot, sent []*domain.Task) []domain.PlanSlot {
+	titles := make(map[string]string, len(sent))
+	for _, t := range sent {
+		titles[t.ID] = t.Title
+	}
+
+	valid := make([]domain.PlanSlot, 0, len(slots))
+	for _, s := range slots {
+		taskTitle, known := titles[s.TaskID]
+		start, errS := time.Parse("15:04", s.StartTime)
+		end, errE := time.Parse("15:04", s.EndTime)
+		if !known || errS != nil || errE != nil || !end.After(start) {
+			continue
+		}
+		s.StartTime, s.EndTime = start.Format("15:04"), end.Format("15:04")
+		if s.Title = cleanSlotTitle(s.Title); s.Title == "" {
+			s.Title = cleanSlotTitle(taskTitle)
+		}
+		valid = append(valid, s)
+	}
+	sort.SliceStable(valid, func(i, j int) bool { return valid[i].StartTime < valid[j].StartTime })
+
+	out := make([]domain.PlanSlot, 0, len(valid))
+	for _, s := range valid {
+		if len(out) == MaxPlanSlots {
+			break
+		}
+		if len(out) > 0 && s.StartTime < out[len(out)-1].EndTime {
+			continue
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// cleanSlotTitle bỏ ký tự điều khiển và cắt còn tối đa maxSlotTitleBytes byte, không cắt giữa một ký tự.
+func cleanSlotTitle(s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+	if len(s) <= maxSlotTitleBytes {
+		return s
+	}
+	cut := maxSlotTitleBytes
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut]
 }
 
 // GetPlan chỉ đọc lại lịch ĐÃ lưu của một ngày (không gọi AI).
@@ -177,6 +241,9 @@ func (u *PlanUseCase) Generate(ctx context.Context, userID string, date time.Tim
 		}, nil
 	}
 
+	// Giới hạn số việc gửi sang AI; đầu ra bên dưới được đối chiếu với đúng danh sách này
+	activeTasks = aicontext.SelectTasks(activeTasks, time.Now(), aicontext.MaxPromptTasks)
+
 	// 3. Fetch memories if memoryRepo is configured
 	var memories []*domain.MemoryItem
 	if u.memoryRepo != nil {
@@ -188,9 +255,13 @@ func (u *PlanUseCase) Generate(ctx context.Context, userID string, date time.Tim
 	if err != nil {
 		return nil, err
 	}
-	if slots == nil {
-		slots = []domain.PlanSlot{}
+	// Đầu ra của AI không đáng tin: chỉ giữ khung hợp lệ. Mảng rỗng là hợp lệ (hết giờ trong ngày), nhưng nếu AI
+	// trả khung mà không khung nào dùng được thì không lưu, để lần sau còn tạo lại được.
+	clean := sanitizeAISlots(slots, activeTasks)
+	if len(slots) > 0 && len(clean) == 0 {
+		return nil, fmt.Errorf("%w: AI trả về lịch trình không có khung giờ hợp lệ", domain.ErrAIUnavailable)
 	}
+	slots = clean
 
 	// 5. Save the generated plan
 	plan := &domain.DailyPlan{

@@ -51,6 +51,21 @@ func BodyLimitMiddleware(limit int64) gin.HandlerFunc {
 	}
 }
 
+// SecurityHeadersMiddleware gắn các HTTP security header tiêu chuẩn vào MỌI phản hồi, nên phải được đăng ký
+// trước các middleware có thể kết thúc request sớm (CORS preflight, xác thực, giới hạn tần suất).
+// HSTS chỉ có tác dụng khi phản hồi đi qua HTTPS (Nginx); trình duyệt bỏ qua nó trên HTTP.
+func SecurityHeadersMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		h := c.Writer.Header()
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
+		c.Next()
+	}
+}
+
 // CORSMiddleware chỉ cho các origin trình duyệt được liệt kê (CORS_ALLOWED_ORIGINS). App Android không
 // dùng CORS nên mặc định danh sách rỗng và middleware không được gắn. Xác thực dùng Bearer token (không cookie)
 // nên không bật Allow-Credentials.

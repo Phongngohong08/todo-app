@@ -2,12 +2,21 @@
    Quy tắc backup/transfer cho thiết bị API >= 31.
    Loại trừ todo_app_prefs (EncryptedSharedPreferences) khỏi cloud-backup lẫn device-transfer:
    khóa mã hóa nằm trong Keystore, không đi kèm backup nên bản restore sẽ không giải mã được.
+
+   Database todo_local.db (task, lịch sử chat) cũng bị loại khỏi cả hai: không đưa nội dung lên cloud, và tránh
+   khôi phục dữ liệu + con trỏ đồng bộ cũ khi chưa đăng nhập. Thay đổi chưa đồng bộ không chuyển sang máy mới.
 -->
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="todo_app_prefs.xml"/>
+        <exclude domain="database" path="todo_local.db"/>
+        <exclude domain="database" path="todo_local.db-wal"/>
+        <exclude domain="database" path="todo_local.db-shm"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="todo_app_prefs.xml"/>
+        <exclude domain="database" path="todo_local.db"/>
+        <exclude domain="database" path="todo_local.db-wal"/>
+        <exclude domain="database" path="todo_local.db-shm"/>
     </device-transfer>
 </data-extraction-rules>

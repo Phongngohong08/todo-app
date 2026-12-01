@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 	"todo-backend/internal/domain"
+	"todo-backend/internal/usecase/aicontext"
 
 	"github.com/google/uuid"
 )
@@ -38,7 +39,7 @@ func NewCoachUseCase(
 }
 
 type ChatInput struct {
-	Message string `json:"message" binding:"required,max=4000"`
+	Message string `json:"message" binding:"required,max=2000"`
 	// LocalTime: giờ hiện tại của máy (RFC3339 kèm offset) để AI quy "thứ 2 tuần sau" ra ngày cụ thể.
 	LocalTime string `json:"local_time" binding:"max=40"`
 }
@@ -84,6 +85,9 @@ func (u *CoachUseCase) Chat(ctx context.Context, userID string, messageText stri
 			}
 		}
 	}
+
+	// Giới hạn số việc gửi sang AI; sanitizeActions bên dưới đối chiếu đúng danh sách đã gửi này
+	activeTasks = aicontext.SelectTasks(activeTasks, time.Now(), aicontext.MaxPromptTasks)
 
 	// 3. Retrieve relevant memories from Qdrant if memoryRepo and embedding service are set up
 	var relevantMemories []*domain.MemoryItem

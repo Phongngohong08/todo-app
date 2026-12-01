@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.todoapplication.domain.ChatInputLimit
 import com.example.todoapplication.ui.theme.*
 import com.example.todoapplication.ui.viewmodel.AICoachViewModel
 import com.example.todoapplication.ui.viewmodel.ChatUIModel
@@ -47,7 +48,7 @@ fun AICoachScreen(
     val messages = state.messages
     val isThinking = state.isThinking
 
-    var messageText by remember { mutableStateOf(initialPrompt.orEmpty()) }   // nội dung ô nhập (state cục bộ)
+    var messageText by remember { mutableStateOf(ChatInputLimit.clamp(initialPrompt.orEmpty())) }   // nội dung ô nhập (state cục bộ)
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { aiCoachViewModel.messages.collect { snackbar.showSnackbar(it) } }
     val listState = rememberLazyListState()               // "điều khiển" danh sách cuộn (để tự cuộn xuống cuối)
@@ -164,7 +165,7 @@ fun AICoachScreen(
                     ) {
                         OutlinedTextField(
                             value = messageText,
-                            onValueChange = { messageText = it },
+                            onValueChange = { messageText = ChatInputLimit.clamp(it) },
                             placeholder = {
                                 Text(
                                     "Nhắn tin cho AI Coach...",

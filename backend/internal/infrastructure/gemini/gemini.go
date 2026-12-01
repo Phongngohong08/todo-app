@@ -82,7 +82,7 @@ func (c *GeminiClient) CreateEmbedding(ctx context.Context, text string) ([]floa
 		{
 			Parts: []*genai.Part{
 				{
-					Text: text,
+					Text: clean(text, maxMessageRunes),
 				},
 			},
 		},
@@ -137,15 +137,18 @@ Extract:
 - "category": exactly one of "PERSONAL", "WORK", "OTHER" inferred from context (work/meetings/email => WORK; personal life/health/family/hobbies => PERSONAL; otherwise OTHER). Default "OTHER".
 
 Write title/description in the SAME language as the user's note (Vietnamese stays Vietnamese).
-Return ONLY a JSON object with exactly these keys. No markdown.`
+Return ONLY a JSON object with exactly these keys. No markdown.
 
-	userPrompt := fmt.Sprintf("Current time: %s\n\nUser note:\n%s", nowContext, text)
+The note to convert is the "note" field of the data block.`
+
+	userPrompt := fmt.Sprintf("Current time: %s\n\n%s", clean(nowContext, maxLocalTimeRunes),
+		userData(map[string]string{"note": clean(text, maxNoteRunes)}))
 
 	config := &genai.GenerateContentConfig{
 		SystemInstruction: &genai.Content{
 			Parts: []*genai.Part{
 				{
-					Text: systemPrompt,
+					Text: systemPrompt + "\n\n" + untrustedDataNotice,
 				},
 			},
 		},
@@ -223,25 +226,28 @@ Return ONLY a JSON array of slots with this exact structure:
   {"start": "HH:MM", "end": "HH:MM", "task_id": "uuid", "title": "Task title"}
 ]`
 
-	tasksJSON, _ := json.Marshal(tasks)
-	prefsJSON, _ := json.Marshal(prefs)
-	memoriesJSON, _ := json.Marshal(memories)
-
 	var timeContext string
 	if localTime != "" {
-		timeContext = fmt.Sprintf("\n- Current Local Time of the User: %s (DO NOT schedule tasks before this time)\n", localTime)
+		timeContext = fmt.Sprintf("\n- Current Local Time of the User: %s (DO NOT schedule tasks before this time)\n",
+			clean(localTime, maxLocalTimeRunes))
 	}
 
-	userPrompt := fmt.Sprintf(
-		"Tasks:\n%s\n\nPreferences:\n%s\n\nUser long-term memory/habits:\n%s\n%s\nPlease construct today's daily schedule.",
-		tasksJSON, prefsJSON, memoriesJSON, timeContext,
-	)
+	data := map[string]any{
+		"tasks": promptTasks(tasks),
+		"preferences": promptPreferences{
+			MorningStartTime:       prefs.MorningStartTime,
+			EveningEndTime:         prefs.EveningEndTime,
+			WorkDurationPreference: prefs.WorkDurationPreference,
+		},
+		"long_term_memories": promptMemories(memories),
+	}
+	userPrompt := fmt.Sprintf("%s\n%s\nPlease construct today's daily schedule.", userData(data), timeContext)
 
 	config := &genai.GenerateContentConfig{
 		SystemInstruction: &genai.Content{
 			Parts: []*genai.Part{
 				{
-					Text: systemPrompt,
+					Text: systemPrompt + "\n\n" + untrustedDataNotice,
 				},
 			},
 		},
@@ -304,14 +310,15 @@ Use the provided user details:
 
 Be direct but encouraging. Refer to their previous history if they have patterns of delaying specific tasks (e.g. "I noticed you postponed documentation tasks 4 times in the past. Try working on it for just 15 minutes today").`
 
-	tasksJSON, _ := json.Marshal(tasks)
-	memoriesJSON, _ := json.Marshal(memories)
-	contextPrompt := fmt.Sprintf(
-		"--- USER CONTEXT ---\nCurrent local time: %s\nActive Tasks: %s\nUser Habits & Memories: %s\n--------------------",
-		localTime, tasksJSON, memoriesJSON,
-	)
-
-	fullSystemPrompt := systemPrompt + "\n\n" + coachActionsPrompt + "\n\n" + contextPrompt
+	// Ngữ cảnh (việc đang mở, trí nhớ) đi trong lượt "user", KHÔNG nằm trong system instruction.
+	contextBlock := userData(map[string]any{
+		"current_local_time": clean(localTime, maxLocalTimeRunes),
+		"active_tasks":       promptTasks(tasks),
+		"long_term_memories": promptMemories(memories),
+	})
+	fullSystemPrompt := systemPrompt + "\n\n" + coachActionsPrompt + "\n\n" +
+		"The user context (current local time, Active Tasks, memories) is in the data block before the user's newest message.\n" +
+		untrustedDataNotice
 
 	var contents []*genai.Content
 
@@ -325,18 +332,21 @@ Be direct but encouraging. Refer to their previous history if they have patterns
 			Role: role,
 			Parts: []*genai.Part{
 				{
-					Text: msg.Content,
+					Text: clean(msg.Content, maxMessageRunes),
 				},
 			},
 		})
 	}
 
-	// Append the new message
+	// Lượt mới nhất: khối dữ liệu ngữ cảnh rồi tới tin nhắn của người dùng, tách thành hai phần
 	contents = append(contents, &genai.Content{
 		Role: "user",
 		Parts: []*genai.Part{
 			{
-				Text: message,
+				Text: contextBlock,
+			},
+			{
+				Text: clean(message, maxMessageRunes),
 			},
 		},
 	})
@@ -427,18 +437,16 @@ Write each statement in the same language the user predominantly uses in their c
 Output a JSON array of strings containing the extracted statements. Only output an empty array [] if the data is truly empty or contains no usable signal whatsoever.
 Return ONLY the JSON array.`
 
-	logsJSON, _ := json.Marshal(logs)
-	messagesJSON, _ := json.Marshal(messages)
-	userPrompt := fmt.Sprintf(
-		"Activity Logs:\n%s\n\nRecent Chat Messages:\n%s\n\nPlease extract long-term patterns.",
-		logsJSON, messagesJSON,
-	)
+	userPrompt := userData(map[string]any{
+		"activity_logs":        promptLogs(logs),
+		"recent_chat_messages": promptMessages(messages),
+	}) + "\n\nPlease extract long-term patterns."
 
 	config := &genai.GenerateContentConfig{
 		SystemInstruction: &genai.Content{
 			Parts: []*genai.Part{
 				{
-					Text: systemPrompt,
+					Text: systemPrompt + "\n\n" + untrustedDataNotice,
 				},
 			},
 		},

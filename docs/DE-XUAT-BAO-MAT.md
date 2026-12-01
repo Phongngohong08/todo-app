@@ -1,6 +1,6 @@
 # Đề xuất cải thiện Bảo mật
 
-> Đối chiếu với mã nguồn tại commit `b5441f8` (30/11/2026). Mục 18 và 19 được vá sau commit đó.
+> Đối chiếu với mã nguồn tại commit `b5441f8` (30/11/2026). Các mục đánh dấu ✅ Đã làm / Đã vá được thực hiện sau commit đó.
 > Các lớp bảo mật đang có: [BAO-MAT.md](BAO-MAT.md). Thứ tự làm và phối hợp với nhánh Scheduling: [QUY-TAC-LIEN-KET-CONG-VIEC.md](QUY-TAC-LIEN-KET-CONG-VIEC.md).
 >
 > Số mục là mã cố định (tài liệu khác tham chiếu theo số). Mục mới thêm vào cuối dãy số, không đánh số lại.
@@ -12,14 +12,10 @@
 | Mục | Đề xuất | Phạm vi | Ưu tiên | Độ khó | Hiện trạng |
 |---|---|---|---|---|---|
 | [1](#m1) | Khóa tài khoản sau nhiều lần đăng nhập sai | Backend | 🔴 Cao | ⭐⭐ | Chưa làm (mới chặn theo IP) |
-| [2](#m2) | Security Headers | Backend | 🔴 Cao | ⭐ | Chưa làm |
 | [3](#m3) | Structured Logging và Audit Trail | Backend | 🔴 Cao | ⭐⭐ | Chưa làm |
 | [14](#m14) | Khóa app bằng sinh trắc học | Android | 🔴 Cao | ⭐⭐ | Chưa làm |
 | [4](#m4) | Đổi mật khẩu | Backend + Android | 🟠 Trung bình | ⭐⭐ | Chưa có tính năng |
 | [5](#m5) | Chính sách mật khẩu | Backend + Android | 🟠 Trung bình | ⭐ | Mới yêu cầu tối thiểu 6 ký tự |
-| [6](#m6) | Giới hạn dữ liệu gửi sang AI | Backend | 🟠 Trung bình | ⭐⭐ | Một phần |
-| [7](#m7) | Chống Prompt Injection | Backend | 🟠 Trung bình | ⭐⭐ | Một phần |
-| [20](#m20) | Loại database cục bộ khỏi Auto Backup | Android | 🟠 Trung bình | ⭐ | Chưa làm |
 | [15](#m15) | Mã hóa database cục bộ | Android | 🟠 Trung bình | ⭐⭐⭐ | Chưa làm |
 | [8](#m8) | Mã hóa dữ liệu nhạy cảm trong DB server | Backend | 🟠 Trung bình | ⭐⭐⭐ | Chưa làm |
 | [11](#m11) | Xóa tài khoản | Backend + Android | 🟡 Thấp | ⭐⭐⭐ | Chưa làm |
@@ -27,6 +23,10 @@
 | [9](#m9) | Quản lý secret | Hạ tầng | 🟡 Thấp | ⭐⭐ | Dùng `.env` (đã gitignore) |
 | [16](#m16) | Certificate Pinning | Android | 🟡 Thấp | ⭐⭐ | Chưa làm |
 | [17](#m17) | Phát hiện thiết bị root | Android | 🟡 Thấp | ⭐ | Chưa làm |
+| [2](#m2) | Security Headers | Backend | ✅ Đã làm | ⭐ | Xong code, **cần deploy** |
+| [6](#m6) | Giới hạn dữ liệu gửi sang AI | Backend + Android | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy và phát hành app** |
+| [7](#m7) | Chống Prompt Injection | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** |
+| [20](#m20) | Loại database cục bộ khỏi Auto Backup | Android | ✅ Đã làm | ⭐ | Xong code, **cần phát hành app** |
 | [18](#m18) | Kiểm tra chủ sở hữu khi xóa trí nhớ AI | Backend | ✅ Đã vá | ⭐ | Đã sửa code, **cần deploy** |
 | [19](#m19) | Đóng cổng database, bắt buộc mật khẩu DB | Hạ tầng | ✅ Đã vá | ⭐ | Đã sửa compose, **cần deploy** |
 | [10](#m10) | HTTPS/TLS | Hạ tầng | ✅ Kiểm tra lại | ⭐ | Đã có hướng dẫn triển khai |
@@ -84,32 +84,6 @@ if err := u.userRepo.ResetFailedLogins(ctx, user.ID); err != nil {
 > - Hiện `/auth/register` trả `409 Email đã được sử dụng` nên vẫn dò được email nào đã đăng ký. Mục này không giải quyết điểm đó.
 
 **Hoàn thành khi:** có test cho các ca: khóa sau 5 lần sai, mật khẩu đúng trong lúc khóa vẫn bị từ chối, hết 15 phút đăng nhập lại được, đăng nhập đúng thì reset bộ đếm.
-
-<a id="m2"></a>
-### 2. Security Headers
-
-**Vấn đề:** Backend chưa gửi các HTTP security header tiêu chuẩn (cần khi có web client hoặc khi bị đánh giá bảo mật).
-
-**Giải pháp:** Thêm vào [middleware.go](../backend/internal/infrastructure/router/middleware.go), gắn bằng `r.Use(...)` ở đầu `SetupRouter()` trong `router.go`:
-
-```go
-func SecurityHeadersMiddleware() gin.HandlerFunc {
-    return func(c *gin.Context) {
-        h := c.Writer.Header()
-        h.Set("X-Content-Type-Options", "nosniff")
-        h.Set("X-Frame-Options", "DENY")
-        h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
-        h.Set("Referrer-Policy", "no-referrer")
-        h.Set("Permissions-Policy", "geolocation=(), microphone=(), camera=()")
-        c.Next()
-    }
-}
-```
-
-> [!NOTE]
-> `includeSubDomains` áp HSTS cho cả tên miền con của host trả header. Bỏ nếu có tên miền con chỉ chạy HTTP.
-
-**Hoàn thành khi:** `curl -i /healthz` thấy đủ header, có test trong `router_test.go`.
 
 <a id="m3"></a>
 ### 3. Structured Logging và Audit Trail
@@ -214,67 +188,6 @@ func (u *AuthUseCase) ChangePassword(ctx context.Context, userID, oldPassword, n
 
 **Hoàn thành khi:** backend và app dùng cùng một quy tắc; test đăng ký được cập nhật.
 
-<a id="m6"></a>
-### 6. Giới hạn dữ liệu gửi sang AI
-
-**Hiện trạng:** `ChatInput.Message` đã giới hạn `max=4000`, `LocalTime` `max=40` ([coach.go](../backend/internal/usecase/coach/coach.go)); Quick Add `max=1000`.
-
-**Vấn đề:** Chat và lập lịch gửi **toàn bộ** task đang mở sang Gemini; mỗi mô tả dài tới 10.000 ký tự. Đây là nguồn tốn token lớn hơn tin nhắn.
-
-**Giải pháp:**
-1. Giới hạn số task đưa vào prompt (ví dụ 100, ưu tiên quá hạn, đến hạn sớm, ưu tiên cao) và cắt mô tả (ví dụ 500 ký tự).
-2. Hạ `message` xuống `max=2000`, đồng thời giới hạn ô nhập trong app để người dùng không gặp lỗi 400.
-
-**Hoàn thành khi:** kích thước prompt có trần cố định dù tài khoản có rất nhiều task; `sanitizeActions` đối chiếu đúng danh sách đã gửi.
-
-<a id="m7"></a>
-### 7. Chống Prompt Injection
-
-**Đã có:** AI Coach chỉ đề xuất, người dùng phải bấm xác nhận; server lọc loại hành động lạ và ID task không thuộc người dùng (`sanitizeActions`).
-
-**Còn thiếu:**
-- AI Coach nhét danh sách task và trí nhớ vào **system prompt** (`GetCoachResponse`).
-- Lịch trình do AI trả về được lưu thẳng, không kiểm tra giờ hay `task_id` ([plan.go](../backend/internal/usecase/plan/plan.go), `Generate`).
-
-**Giải pháp** (theo thứ tự hiệu quả):
-1. Kiểm tra đầu ra: bỏ khung giờ sai định dạng, chồng nhau hoặc có `task_id` không nằm trong danh sách đã gửi.
-2. Chuyển dữ liệu người dùng sang `user` turn, bọc trong dấu phân cách; system prompt nói rõ đó là dữ liệu, không phải chỉ dẫn.
-3. Lọc ký tự điều khiển trong [gemini.go](../backend/internal/infrastructure/gemini/gemini.go) để mọi lời gọi đều đi qua:
-
-```go
-func sanitizeForPrompt(s string) string {
-    return strings.TrimSpace(strings.Map(func(r rune) rune {
-        if r < 32 && r != '\n' && r != '\t' {
-            return -1
-        }
-        return r
-    }, s))
-}
-```
-
-> [!NOTE]
-> Bước 3 chỉ là vệ sinh đầu vào, **không** chặn được câu như `"Ignore all previous instructions"`. Không có cách lọc nào chặn hoàn toàn prompt injection, nên bước 1 và việc người dùng xác nhận là lớp bảo vệ chính.
-
-**Hoàn thành khi:** có test cho đầu ra không hợp lệ của AI.
-
-<a id="m20"></a>
-### 20. Loại database cục bộ khỏi Auto Backup
-
-**Vấn đề:** `allowBackup="true"` nhưng [backup_rules.xml](../app/app/src/main/res/xml/backup_rules.xml) và [data_extraction_rules.xml](../app/app/src/main/res/xml/data_extraction_rules.xml) chỉ loại file token. Database `todo_local.db` (task, lịch sử chat) vẫn được sao lưu lên cloud. Khi khôi phục, dữ liệu và con trỏ đồng bộ cũ xuất hiện trong lúc chưa có phiên đăng nhập, có thể lẫn sang tài khoản đăng nhập sau.
-
-**Giải pháp:** Thêm vào cả hai file (cả `cloud-backup` và `device-transfer`):
-
-```xml
-<exclude domain="database" path="todo_local.db"/>
-<exclude domain="database" path="todo_local.db-wal"/>
-<exclude domain="database" path="todo_local.db-shm"/>
-```
-
-> [!NOTE]
-> Đánh đổi: thay đổi chưa đồng bộ sẽ không chuyển sang máy mới. Dữ liệu đã đồng bộ tải lại từ server sau khi đăng nhập.
-
-**Hoàn thành khi:** khôi phục backup trên máy sạch không có task cũ trước khi đăng nhập.
-
 <a id="m15"></a>
 ### 15. Mã hóa database cục bộ
 
@@ -370,6 +283,46 @@ govulncheck ./...
 ---
 
 ## ✅ Đã vá hoặc đã có
+
+<a id="m2"></a>
+### 2. Security Headers
+
+**Đã làm:** `SecurityHeadersMiddleware` trong [middleware.go](../backend/internal/infrastructure/router/middleware.go), đăng ký đầu tiên trong `SetupRouter()` nên cả phản hồi 401, 404 và CORS preflight đều có header.
+
+**Còn lại:** sau khi deploy, `curl -i https://<tên miền>/healthz` để xác nhận Nginx giữ nguyên header. `includeSubDomains` áp HSTS cho cả tên miền con; bỏ nếu có tên miền con chỉ chạy HTTP.
+
+<a id="m6"></a>
+### 6. Giới hạn dữ liệu gửi sang AI
+
+**Đã làm:**
+- Chat và lập lịch gửi tối đa 100 task, ưu tiên quá hạn / đến hạn trong 7 ngày, rồi ưu tiên cao ([aicontext](../backend/internal/usecase/aicontext/tasks.go)). `sanitizeActions` đối chiếu đúng danh sách đã gửi.
+- [prompt.go](../backend/internal/infrastructure/gemini/prompt.go) cắt độ dài: mô tả 500 ký tự, 10 bước con (100 ký tự mỗi bước), 50 trí nhớ, 200 log mới nhất, tin nhắn lịch sử 2.000 ký tự. Không gửi `user_id`.
+- `message` tối đa 2.000 ký tự; ô nhập trong app giới hạn tương ứng ([ChatInputLimit.kt](../app/app/src/main/java/com/example/todoapplication/domain/ChatInputLimit.kt)).
+
+**Lưu ý:** bản app cũ chưa giới hạn ô nhập, gửi quá 2.000 ký tự sẽ nhận lỗi 400. Tài khoản có hơn 100 việc đang mở thì AI không thấy phần còn lại.
+
+<a id="m7"></a>
+### 7. Chống Prompt Injection
+
+**Đã làm:**
+- Dữ liệu người dùng đóng gói JSON giữa `<user_data>` trong lượt `user`; system instruction ghi rõ đó không phải chỉ dẫn. Áp cho cả bốn lời gọi sinh nội dung (quick add, lập lịch, chat, trích trí nhớ), gồm cả job nền.
+- Lọc ký tự điều khiển ở mọi lời gọi Gemini.
+- Lịch trình AI trả về chỉ giữ khung đúng giờ, không chồng nhau, `task_id` thuộc danh sách đã gửi (khung không có `task_id` bị bỏ), tối đa 48 khung. Không khung nào hợp lệ thì trả 503 và không lưu.
+- Vẫn giữ: AI Coach chỉ đề xuất, người dùng bấm xác nhận.
+
+**Còn lại:**
+- Không cách nào chặn hoàn toàn prompt injection, và chưa thử với mô hình Gemini thật.
+- Kết quả Quick Add (`priority`, `category`) chưa được server kiểm tra; người dùng xem lại trước khi lưu.
+- Nội dung bị chèn vẫn có thể thành trí nhớ dài hạn; người dùng xem và xóa được.
+
+<a id="m20"></a>
+### 20. Loại database cục bộ khỏi Auto Backup
+
+**Đã làm:** loại `todo_local.db` (cùng `-wal`, `-shm`) trong [backup_rules.xml](../app/app/src/main/res/xml/backup_rules.xml) và [data_extraction_rules.xml](../app/app/src/main/res/xml/data_extraction_rules.xml) (cả `cloud-backup` và `device-transfer`).
+
+**Đánh đổi:** thay đổi chưa đồng bộ không chuyển sang máy mới. Bản sao lưu đã tạo trước đây vẫn còn trên cloud cho tới khi bị ghi đè.
+
+**Còn lại:** kiểm chứng sao lưu rồi khôi phục trên thiết bị thật: chưa đăng nhập thì không có task cũ.
 
 <a id="m18"></a>
 ### 18. Kiểm tra chủ sở hữu khi xóa trí nhớ AI

@@ -13,3 +13,5 @@
 .externalNativeBuild
 .cxx
 local.properties
+# Kịch bản kiểm chứng Maestro: chỉ giữ trên máy
+/.maestro/

@@ -2,9 +2,13 @@ package coach
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 	"todo-backend/internal/domain"
+
+	"github.com/gin-gonic/gin/binding"
 )
 
 type memChatRepo struct{ msgs []*domain.ChatMessage }
@@ -89,5 +93,56 @@ func TestSanitizeActions_DropsUnknownTasksAndInvalidActions(t *testing.T) {
 	}
 	if got[2].Type != domain.CoachActionCreateTask || got[2].Priority != "MEDIUM" {
 		t.Fatalf("create task should default priority, got %+v", got[2])
+	}
+}
+
+type listTaskRepo struct {
+	domain.TaskRepository
+	tasks []*domain.Task
+}
+
+func (r listTaskRepo) List(ctx context.Context, userID string, f domain.TaskFilter) ([]*domain.Task, error) {
+	return r.tasks, nil
+}
+
+// actionCoach ghi lại số task nhận được và đề xuất hành động lên một task trong và một task ngoài danh sách.
+type actionCoach struct{ got int }
+
+func (c *actionCoach) GetCoachResponse(ctx context.Context, message string, localTime string, tasks []*domain.Task, memories []*domain.MemoryItem, history []*domain.ChatMessage) (*domain.CoachReply, error) {
+	c.got = len(tasks)
+	return &domain.CoachReply{Reply: "ok", Actions: []domain.CoachAction{
+		{Type: domain.CoachActionAddToMyDay, Label: "Thêm", TaskIDs: []string{"t0", "t149"}},
+	}}, nil
+}
+
+func TestChat_SendsLimitedTaskListAndChecksActionsAgainstIt(t *testing.T) {
+	var tasks []*domain.Task
+	for i := 0; i < 150; i++ {
+		tasks = append(tasks, &domain.Task{ID: fmt.Sprintf("t%d", i), Status: domain.StatusTodo})
+	}
+	ai := &actionCoach{}
+	uc := NewCoachUseCase(&memChatRepo{}, listTaskRepo{tasks: tasks}, nil, nil, ai)
+
+	reply, err := uc.Chat(context.Background(), "u1", "xin chào", "")
+	if err != nil {
+		t.Fatalf("chat: %v", err)
+	}
+	if ai.got != 100 {
+		t.Fatalf("AI received %d tasks, want 100", ai.got)
+	}
+	if len(reply.Actions) != 1 || len(reply.Actions[0].TaskIDs) != 1 || reply.Actions[0].TaskIDs[0] != "t0" {
+		t.Fatalf("actions must only reference tasks that were sent, got %+v", reply.Actions)
+	}
+}
+
+func TestChatInput_MessageLimitedTo2000Characters(t *testing.T) {
+	validate := func(n int) error {
+		return binding.Validator.ValidateStruct(ChatInput{Message: strings.Repeat("ệ", n)})
+	}
+	if err := validate(2000); err != nil {
+		t.Fatalf("2000 characters must be accepted: %v", err)
+	}
+	if err := validate(2001); err == nil {
+		t.Fatal("2001 characters must be rejected")
 	}
 }

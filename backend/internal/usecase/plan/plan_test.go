@@ -2,9 +2,13 @@ package plan
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 	"todo-backend/internal/domain"
+	"unicode/utf8"
 )
 
 type stubTaskRepo struct {
@@ -141,5 +145,105 @@ func TestNormalizeSlots(t *testing.T) {
 		if _, err := normalizeSlots(slots); err == nil {
 			t.Fatalf("case %d: expected validation error", i)
 		}
+	}
+}
+
+// fixedAI trả đúng danh sách khung giờ cho trước (mô phỏng đầu ra tùy ý của LLM).
+type fixedAI struct {
+	slots []domain.PlanSlot
+	got   []*domain.Task
+}
+
+func (a *fixedAI) GenerateDailyPlan(ctx context.Context, tasks []*domain.Task, prefs *domain.UserPreferences, memories []*domain.MemoryItem, localTime string) ([]domain.PlanSlot, error) {
+	a.got = tasks
+	return a.slots, nil
+}
+
+func generateWith(t *testing.T, ai *fixedAI, tasks ...*domain.Task) (*domain.DailyPlan, *countingPlanRepo, error) {
+	t.Helper()
+	plans := &countingPlanRepo{}
+	uc := NewPlanUseCase(plans, stubTaskRepo{tasks: tasks}, stubUserRepo{}, nil, ai)
+	plan, err := uc.Generate(context.Background(), "u1", time.Now(), "")
+	return plan, plans, err
+}
+
+func TestGenerate_DropsInvalidSlotsFromAI(t *testing.T) {
+	ai := &fixedAI{slots: []domain.PlanSlot{
+		{StartTime: "13:00", EndTime: "14:00", TaskID: "t2", Title: "B"},
+		{StartTime: "9:00", EndTime: "10:00", TaskID: "t1", Title: "A"},
+		{StartTime: "09:30", EndTime: "10:30", TaskID: "t2", Title: "chồng khung trước"},
+		{StartTime: "10:00", EndTime: "11:00", TaskID: "ghost", Title: "id bịa"},
+		{StartTime: "11:00", EndTime: "12:00", TaskID: "", Title: "không có id"},
+		{StartTime: "15:00", EndTime: "14:00", TaskID: "t1", Title: "kết thúc trước bắt đầu"},
+		{StartTime: "25:00", EndTime: "26:00", TaskID: "t1", Title: "giờ sai"},
+	}}
+	plan, plans, err := generateWith(t, ai,
+		&domain.Task{ID: "t1", Title: "A", Status: domain.StatusTodo},
+		&domain.Task{ID: "t2", Title: "B", Status: domain.StatusTodo})
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	var got []string
+	for _, s := range plan.PlanData {
+		got = append(got, s.StartTime+"-"+s.EndTime+" "+s.TaskID)
+	}
+	if want := "09:00-10:00 t1;13:00-14:00 t2"; strings.Join(got, ";") != want {
+		t.Fatalf("got %q, want %q", strings.Join(got, ";"), want)
+	}
+	if plans.saved != 1 {
+		t.Fatalf("expected the cleaned plan to be saved once, got %d", plans.saved)
+	}
+}
+
+func TestGenerate_CleansSlotTitlesSoUserCanSaveEdits(t *testing.T) {
+	ai := &fixedAI{slots: []domain.PlanSlot{
+		{StartTime: "09:00", EndTime: "10:00", TaskID: "t1", Title: strings.Repeat("ệ", 400)},
+		{StartTime: "10:00", EndTime: "11:00", TaskID: "t1", Title: " \x00 "},
+	}}
+	plan, _, err := generateWith(t, ai, &domain.Task{ID: "t1", Title: "Tên thật", Status: domain.StatusTodo})
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	long := plan.PlanData[0].Title
+	if len(long) > 255 || !utf8.ValidString(long) || long == "" {
+		t.Fatalf("title must be valid UTF-8 of at most 255 bytes, got %d bytes", len(long))
+	}
+	if plan.PlanData[1].Title != "Tên thật" {
+		t.Fatalf("blank title should fall back to the task title, got %q", plan.PlanData[1].Title)
+	}
+	if _, err := normalizeSlots(plan.PlanData); err != nil {
+		t.Fatalf("AI plan must pass the same validation as user edits: %v", err)
+	}
+}
+
+func TestGenerate_RejectsPlanWithNoUsableSlot(t *testing.T) {
+	ai := &fixedAI{slots: []domain.PlanSlot{{StartTime: "09:00", EndTime: "10:00", TaskID: "ghost"}}}
+	_, plans, err := generateWith(t, ai, &domain.Task{ID: "t1", Status: domain.StatusTodo})
+	if !errors.Is(err, domain.ErrAIUnavailable) {
+		t.Fatalf("got error %v, want ErrAIUnavailable", err)
+	}
+	if plans.saved != 0 {
+		t.Fatal("an unusable plan must not be saved, so it can be generated again")
+	}
+}
+
+func TestGenerate_SendsLimitedTaskListToAI(t *testing.T) {
+	var tasks []*domain.Task
+	for i := 0; i < 150; i++ {
+		tasks = append(tasks, &domain.Task{ID: fmt.Sprintf("t%d", i), Status: domain.StatusTodo})
+	}
+	ai := &fixedAI{slots: []domain.PlanSlot{
+		{StartTime: "09:00", EndTime: "10:00", TaskID: "t0"},
+		{StartTime: "10:00", EndTime: "11:00", TaskID: "t149"}, // không nằm trong danh sách đã gửi
+	}}
+	plan, _, err := generateWith(t, ai, tasks...)
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	if len(ai.got) != 100 {
+		t.Fatalf("AI received %d tasks, want 100", len(ai.got))
+	}
+	if len(plan.PlanData) != 1 || plan.PlanData[0].TaskID != "t0" {
+		t.Fatalf("slots must be checked against the list that was sent, got %+v", plan.PlanData)
 	}
 }

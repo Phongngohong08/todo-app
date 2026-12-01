@@ -287,7 +287,7 @@ govulncheck ./...
 <a id="m2"></a>
 ### 2. Security Headers
 
-**Đã làm:** `SecurityHeadersMiddleware` trong [middleware.go](../backend/internal/infrastructure/router/middleware.go), đăng ký đầu tiên trong `SetupRouter()` nên cả phản hồi 401, 404 và CORS preflight đều có header.
+**Đã làm:** `SecurityHeadersMiddleware` trong [middleware.go](../backend/internal/infrastructure/router/middleware.go), đăng ký đầu tiên trong `SetupRouter()` nên cả phản hồi 401, 404 và CORS preflight đều có header. Test: [security_headers_test.go](../backend/internal/infrastructure/router/security_headers_test.go).
 
 **Còn lại:** sau khi deploy, `curl -i https://<tên miền>/healthz` để xác nhận Nginx giữ nguyên header. `includeSubDomains` áp HSTS cho cả tên miền con; bỏ nếu có tên miền con chỉ chạy HTTP.
 
@@ -318,7 +318,7 @@ govulncheck ./...
 <a id="m20"></a>
 ### 20. Loại database cục bộ khỏi Auto Backup
 
-**Đã làm:** loại `todo_local.db` (cùng `-wal`, `-shm`) trong [backup_rules.xml](../app/app/src/main/res/xml/backup_rules.xml) và [data_extraction_rules.xml](../app/app/src/main/res/xml/data_extraction_rules.xml) (cả `cloud-backup` và `device-transfer`).
+**Đã làm:** loại `todo_local.db` (cùng `-wal`, `-shm`) trong [backup_rules.xml](../app/app/src/main/res/xml/backup_rules.xml) và [data_extraction_rules.xml](../app/app/src/main/res/xml/data_extraction_rules.xml) (cả `cloud-backup` và `device-transfer`). Test: [BackupRulesTest.kt](../app/app/src/test/java/com/example/todoapplication/data/local/BackupRulesTest.kt).
 
 **Đánh đổi:** thay đổi chưa đồng bộ không chuyển sang máy mới. Bản sao lưu đã tạo trước đây vẫn còn trên cloud cho tới khi bị ghi đè.
 

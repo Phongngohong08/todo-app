@@ -50,6 +50,7 @@ Tạo một tệp tin `.env` trong thư mục gốc của dự án (hoặc thi�
 | :--- | :--- | :--- |
 | `PORT` | Cổng dịch vụ của API Server | `8080` |
 | `API_BIND` | Chỉ cho `docker-compose.prod.yml`: địa chỉ trên máy chủ để mở cổng API (`0.0.0.0` khi cần truy cập qua LAN) | `127.0.0.1` |
+| `DB_HOST_PORT` | Chỉ cho `docker-compose.prod.yml`: cổng Postgres phía máy chủ (đổi khi `5432` đã bị chiếm) | `5432` |
 | `DB_HOST` | Địa chỉ máy chủ PostgreSQL | `localhost` |
 | `DB_PORT` | Cổng máy chủ PostgreSQL | `5432` |
 | `DB_USER` | Tên đăng nhập PostgreSQL | `postgres` |

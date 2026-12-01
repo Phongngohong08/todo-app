@@ -358,4 +358,6 @@ Khi khởi chạy ứng dụng lần đầu, bạn hãy kiểm tra các luồng 
 * **Nguyên nhân:** Máy tính của bạn đã có một dịch vụ PostgreSQL hoặc web server khác đang chạy chiếm cổng.
 * **Khắc phục:** 
   * Kiểm tra các service đang chạy: `netstat -ano | findstr :8080` hoặc `:5432`.
-  * Hoặc đổi cổng host trong [docker-compose.prod.yml](file:///d:/Documents/Lap_trinh/todo-app/backend/docker-compose.prod.yml) (ví dụ: `"8081:8080"` và cập nhật `BASE_URL` phía Android).
+  * Thông báo trên Windows thường là `ports are not available ... forbidden by its access permissions`.
+  * Cổng `5432` bị chiếm (thường do PostgreSQL cài sẵn trên Windows): thêm `DB_HOST_PORT=5433` vào `backend/.env` rồi chạy lại. API không bị ảnh hưởng; công cụ xem database trên máy nối tới cổng `5433`.
+  * Cổng `8080` bị chiếm: thêm `PORT=8081` vào `backend/.env` và cập nhật `BASE_URL` phía Android.

@@ -1,0 +1,37 @@
+# Quét lỗ hổng thư viện Go bằng govulncheck (mục 12 trong docs/DE-XUAT-BAO-MAT.md).
+# Chạy khi backend thay đổi và mỗi tuần một lần: lỗ hổng mới được công bố cả khi mã không đổi.
+# govulncheck chỉ báo lỗ hổng mà mã thực sự gọi tới, nên ít báo động giả.
+name: govulncheck
+
+on:
+  push:
+    branches: [main]
+    paths: ["backend/**", ".github/workflows/govulncheck.yml"]
+  pull_request:
+    paths: ["backend/**", ".github/workflows/govulncheck.yml"]
+  schedule:
+    - cron: "0 2 * * 1" # 02:00 UTC thứ Hai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          # Bản vá mới nhất của Go 1.26 (cùng nhánh với Dockerfile). Dùng đúng phiên bản ghi trong go.mod (1.26.3)
+          # sẽ bị báo lỗ hổng của thư viện chuẩn đã được vá ở bản 1.26.x sau đó.
+          go-version: "1.26"
+          check-latest: true
+          cache-dependency-path: backend/go.sum
+      - name: Quét lỗ hổng
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@latest
+          govulncheck ./...

@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 	"todo-backend/internal/domain"
@@ -18,6 +19,10 @@ const (
 
 	// bcrypt chỉ dùng 72 byte đầu của mật khẩu (Go trả lỗi nếu dài hơn) — chặn sớm thành lỗi 400.
 	maxPasswordBytes = 72
+
+	// Khóa tài khoản: 5 lần sai liên tiếp → từ chối đăng nhập 15 phút (mục 1).
+	maxFailedLogins = 5
+	lockDuration    = 15 * time.Minute
 )
 
 type AuthUseCase struct {
@@ -43,15 +48,21 @@ func NewAuthUseCase(userRepo domain.UserRepository, jwtSecret string, accessToke
 	}
 }
 
+// Độ dài và độ mạnh mật khẩu kiểm trong validatePassword (cần thông báo tiếng Việt rõ ràng), không đặt ở thẻ binding.
 type RegisterInput struct {
 	Email    string `json:"email" binding:"required,email,max=255"`
-	Password string `json:"password" binding:"required,min=6"`
+	Password string `json:"password" binding:"required"`
 	Name     string `json:"name" binding:"required,max=100"`
 }
 
 type LoginInput struct {
 	Email    string `json:"email" binding:"required,email,max=255"`
 	Password string `json:"password" binding:"required"`
+}
+
+type ChangePasswordInput struct {
+	CurrentPassword string `json:"current_password" binding:"required,max=128"`
+	NewPassword     string `json:"new_password" binding:"required,max=128"`
 }
 
 type AuthResponse struct {
@@ -62,8 +73,8 @@ type AuthResponse struct {
 }
 
 func (u *AuthUseCase) Register(ctx context.Context, input RegisterInput) (*domain.User, error) {
-	if len(input.Password) > maxPasswordBytes {
-		return nil, domain.NewValidationError("Mật khẩu quá dài (tối đa 72 byte)")
+	if err := validatePassword(input.Password); err != nil {
+		return nil, err
 	}
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
@@ -109,12 +120,85 @@ func (u *AuthUseCase) Login(ctx context.Context, input LoginInput) (*AuthRespons
 	if user == nil {
 		return nil, domain.ErrInvalidCredentials
 	}
-
-	err = bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password))
-	if err != nil {
+	// Đang bị khóa: từ chối kể cả khi mật khẩu đúng. Cùng thông báo với sai email/mật khẩu để không lộ trạng thái.
+	if isLocked(user) {
 		return nil, domain.ErrInvalidCredentials
 	}
 
+	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)) != nil {
+		if err := u.recordFailedLogin(ctx, user.ID); err != nil {
+			return nil, err
+		}
+		return nil, domain.ErrInvalidCredentials
+	}
+
+	if user.FailedLoginAttempts > 0 || user.LockedUntil != nil {
+		if err := u.userRepo.ResetFailedLogins(ctx, user.ID); err != nil {
+			return nil, err
+		}
+	}
+	return u.buildAuthResponse(user)
+}
+
+func isLocked(user *domain.User) bool {
+	return user.LockedUntil != nil && time.Now().Before(*user.LockedUntil)
+}
+
+// recordFailedLogin đếm một lần nhập sai mật khẩu và ghi log khi tài khoản vừa bị khóa.
+func (u *AuthUseCase) recordFailedLogin(ctx context.Context, userID string) error {
+	locked, err := u.userRepo.RegisterFailedLogin(ctx, userID, maxFailedLogins, lockDuration)
+	if err != nil {
+		return err
+	}
+	if locked {
+		slog.Warn("auth.account.locked", "user_id", userID, "minutes", int(lockDuration.Minutes()))
+	}
+	return nil
+}
+
+// ChangePassword đổi mật khẩu cho người đang đăng nhập: bắt buộc nhập đúng mật khẩu hiện tại, vô hiệu hóa mọi
+// phiên khác (tăng token_version) và trả cặp token mới cho thiết bị đang dùng.
+// Sai mật khẩu hiện tại trả lỗi 400 (không phải 401) để app không hiểu nhầm là hết phiên. Lần sai được đếm
+// chung với đăng nhập, nên kẻ có access token bị đánh cắp cũng không thử mật khẩu cũ vô hạn được.
+func (u *AuthUseCase) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) (*AuthResponse, error) {
+	user, err := u.userRepo.GetByID(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, domain.ErrInvalidToken
+	}
+	wrongCurrent := domain.NewValidationError("Mật khẩu hiện tại không đúng")
+	if isLocked(user) {
+		return nil, wrongCurrent
+	}
+	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(currentPassword)) != nil {
+		if err := u.recordFailedLogin(ctx, user.ID); err != nil {
+			return nil, err
+		}
+		return nil, wrongCurrent
+	}
+	if err := validatePassword(newPassword); err != nil {
+		return nil, err
+	}
+	if newPassword == currentPassword {
+		return nil, domain.NewValidationError("Mật khẩu mới phải khác mật khẩu hiện tại")
+	}
+
+	hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+	if err := u.userRepo.UpdatePasswordAndIncrementVersion(ctx, user.ID, string(hash)); err != nil {
+		return nil, err
+	}
+	user, err = u.userRepo.GetByID(ctx, userID) // lấy token_version mới
+	if err != nil {
+		return nil, err
+	}
+	if user == nil {
+		return nil, domain.ErrInvalidToken
+	}
 	return u.buildAuthResponse(user)
 }
 

@@ -55,34 +55,72 @@ func (r *PostgresUserRepository) Create(ctx context.Context, user *domain.User) 
 	return tx.Commit()
 }
 
+const userColumns = `id, email, password_hash, name, token_version, created_at, updated_at, failed_login_attempts, locked_until`
+
 func (r *PostgresUserRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
-	query := `
-		SELECT id, email, password_hash, name, token_version, created_at, updated_at
-		FROM users
-		WHERE id = $1
-	`
+	query := `SELECT ` + userColumns + ` FROM users WHERE id = $1`
 	return r.scanUser(r.db.QueryRowContext(ctx, query, id))
 }
 
 func (r *PostgresUserRepository) GetByEmail(ctx context.Context, email string) (*domain.User, error) {
-	query := `
-		SELECT id, email, password_hash, name, token_version, created_at, updated_at
-		FROM users
-		WHERE email = $1
-	`
+	query := `SELECT ` + userColumns + ` FROM users WHERE email = $1`
 	return r.scanUser(r.db.QueryRowContext(ctx, query, email))
 }
 
 func (r *PostgresUserRepository) scanUser(row *sql.Row) (*domain.User, error) {
 	var user domain.User
-	err := row.Scan(&user.ID, &user.Email, &user.PasswordHash, &user.Name, &user.TokenVersion, &user.CreatedAt, &user.UpdatedAt)
+	var lockedUntil sql.NullTime
+	err := row.Scan(&user.ID, &user.Email, &user.PasswordHash, &user.Name, &user.TokenVersion,
+		&user.CreatedAt, &user.UpdatedAt, &user.FailedLoginAttempts, &lockedUntil)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
 		}
 		return nil, err
 	}
+	if lockedUntil.Valid {
+		user.LockedUntil = &lockedUntil.Time
+	}
 	return &user, nil
+}
+
+func (r *PostgresUserRepository) RegisterFailedLogin(ctx context.Context, userID string, maxAttempts int, lockFor time.Duration) (bool, error) {
+	// Mọi vế phải của UPDATE đọc giá trị CŨ của dòng, nên hai biểu thức CASE luôn cùng một quyết định.
+	query := `
+		UPDATE users SET
+			failed_login_attempts = CASE WHEN failed_login_attempts + 1 >= $2 THEN 0 ELSE failed_login_attempts + 1 END,
+			locked_until = CASE WHEN failed_login_attempts + 1 >= $2 THEN NOW() + $3::float8 * INTERVAL '1 second' ELSE locked_until END
+		WHERE id = $1
+		RETURNING failed_login_attempts = 0
+	`
+	var locked bool
+	err := r.db.QueryRowContext(ctx, query, userID, maxAttempts, lockFor.Seconds()).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return locked, err
+}
+
+func (r *PostgresUserRepository) ResetFailedLogins(ctx context.Context, userID string) error {
+	_, err := r.db.ExecContext(ctx,
+		`UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = $1`, userID)
+	return err
+}
+
+func (r *PostgresUserRepository) UpdatePasswordAndIncrementVersion(ctx context.Context, userID, passwordHash string) error {
+	query := `
+		UPDATE users SET password_hash = $1, token_version = token_version + 1,
+			failed_login_attempts = 0, locked_until = NULL, updated_at = $2
+		WHERE id = $3
+	`
+	res, err := r.db.ExecContext(ctx, query, passwordHash, time.Now(), userID)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err == nil && n == 0 {
+		return sql.ErrNoRows
+	}
+	return nil
 }
 
 func (r *PostgresUserRepository) ListActiveUserIDs(ctx context.Context, since time.Time) ([]string, error) {

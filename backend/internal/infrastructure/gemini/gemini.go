@@ -176,7 +176,8 @@ The note to convert is the "note" field of the data block.`
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		cleaned := stripCodeBlocks(raw)
 		if err := json.Unmarshal([]byte(cleaned), &parsed); err != nil {
-			return nil, fmt.Errorf("failed to parse Gemini quick-add response: %w. Raw: %s", err, raw)
+			// Không đưa phản hồi thô vào lỗi: lỗi được ghi log, mà phản hồi có thể chứa dữ liệu của người dùng.
+			return nil, fmt.Errorf("failed to parse Gemini quick-add response: %w (response %d bytes)", err, len(raw))
 		}
 	}
 
@@ -277,7 +278,7 @@ Return ONLY a JSON array of slots with this exact structure:
 		cleaned := stripCodeBlocks(rawContent)
 		err = json.Unmarshal([]byte(cleaned), &slots)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse Gemini daily plan response: %w. Raw response: %s", err, rawContent)
+			return nil, fmt.Errorf("failed to parse Gemini daily plan response: %w (response %d bytes)", err, len(rawContent))
 		}
 	}
 
@@ -476,7 +477,7 @@ Return ONLY the JSON array.`
 		cleaned := stripCodeBlocks(raw)
 		err = json.Unmarshal([]byte(cleaned), &insights)
 		if err != nil {
-			return nil, fmt.Errorf("failed to parse memory extraction JSON: %w. Raw: %s", err, raw)
+			return nil, fmt.Errorf("failed to parse memory extraction JSON: %w (response %d bytes)", err, len(raw))
 		}
 	}
 

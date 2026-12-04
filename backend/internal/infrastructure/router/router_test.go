@@ -65,6 +65,33 @@ func (m *memUserRepo) IsRefreshTokenRevoked(ctx context.Context, jti string) (bo
 	return m.revoked[jti], nil
 }
 func (m *memUserRepo) PurgeExpiredRevocations(ctx context.Context, now time.Time) error { return nil }
+func (m *memUserRepo) RegisterFailedLogin(ctx context.Context, id string, maxAttempts int, lockFor time.Duration) (bool, error) {
+	u := m.users[id]
+	if u == nil {
+		return false, nil
+	}
+	if u.FailedLoginAttempts+1 >= maxAttempts {
+		until := time.Now().Add(lockFor)
+		u.FailedLoginAttempts = 0
+		u.LockedUntil = &until
+		return true, nil
+	}
+	u.FailedLoginAttempts++
+	return false, nil
+}
+func (m *memUserRepo) ResetFailedLogins(ctx context.Context, id string) error {
+	m.users[id].FailedLoginAttempts = 0
+	m.users[id].LockedUntil = nil
+	return nil
+}
+func (m *memUserRepo) UpdatePasswordAndIncrementVersion(ctx context.Context, id, hash string) error {
+	u := m.users[id]
+	u.PasswordHash = hash
+	u.TokenVersion++
+	u.FailedLoginAttempts = 0
+	u.LockedUntil = nil
+	return nil
+}
 
 type testServer struct {
 	engine *gin.Engine

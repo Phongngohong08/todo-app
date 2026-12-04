@@ -24,6 +24,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
+import com.example.todoapplication.domain.PasswordPolicy
 import com.example.todoapplication.ui.components.AppTextField
 import com.example.todoapplication.ui.components.AppLogo
 import com.example.todoapplication.ui.navigation.Screen
@@ -146,7 +147,7 @@ fun RegisterScreen(
                     AppTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = "Mật khẩu (ít nhất 6 ký tự)",
+                        label = "Mật khẩu (ít nhất ${PasswordPolicy.MIN_LENGTH} ký tự)",
                         keyboardType = KeyboardType.Password,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth()
@@ -168,10 +169,6 @@ fun RegisterScreen(
                                 ))
                             )
                             .clickable(enabled = !isLoading) {
-                                if (password.isNotBlank() && password.length < 6) {
-                                    Toast.makeText(context, "Mật khẩu phải dài ít nhất 6 ký tự", Toast.LENGTH_SHORT).show()
-                                    return@clickable
-                                }
                                 registerViewModel.register(name, email, password)
                             },
                         contentAlignment = Alignment.Center

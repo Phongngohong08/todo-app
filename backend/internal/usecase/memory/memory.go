@@ -5,6 +5,7 @@ import (
 	"log"
 	"time"
 	"todo-backend/internal/domain"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 )
@@ -94,7 +95,8 @@ func (u *MemoryUseCase) ExtractAndStoreMemories(ctx context.Context, userID stri
 	for _, insight := range insights {
 		vector, err := u.embedService.CreateEmbedding(ctx, insight)
 		if err != nil {
-			log.Printf("Failed to generate embedding for memory insight '%s': %v", insight, err)
+			// Không ghi nội dung insight: đó là dữ liệu riêng của người dùng. Chỉ ghi ID và độ dài.
+			log.Printf("Failed to generate embedding for memory insight (user %s, %d chars): %v", userID, utf8.RuneCountInString(insight), err)
 			continue
 		}
 
@@ -103,9 +105,9 @@ func (u *MemoryUseCase) ExtractAndStoreMemories(ctx context.Context, userID stri
 		similarity, simErr := u.memoryRepo.MaxSimilarity(ctx, userID, vector)
 		if simErr != nil {
 			// Không chặn việc lưu chỉ vì bước kiểm tra trùng lỗi (vd Qdrant tạm thời trục trặc)
-			log.Printf("Similarity check failed for insight '%s': %v. Proceeding to save.", insight, simErr)
+			log.Printf("Similarity check failed for insight (user %s): %v. Proceeding to save.", userID, simErr)
 		} else if similarity >= duplicateSimilarityThreshold {
-			log.Printf("Skipping duplicate memory insight (similarity %.3f): %s", similarity, insight)
+			log.Printf("Skipping duplicate memory insight (user %s, similarity %.3f)", userID, similarity)
 			continue
 		}
 

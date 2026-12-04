@@ -29,6 +29,11 @@ interface ApiService {
     @POST("auth/logout")
     suspend fun logout(@Body input: LogoutInput): Response<Unit>
 
+    // Đổi mật khẩu: server vô hiệu mọi phiên khác và trả cặp token mới cho máy này (phải lưu lại ngay).
+    // Đường dẫn KHÔNG chứa /auth/ — NetworkClient không tự refresh token cho các đường dẫn đó.
+    @PUT("account/password")
+    suspend fun changePassword(@Body input: ChangePasswordInput): Response<AuthResponse>
+
     // Preferences
     @GET("preferences")
     suspend fun getPreferences(): Response<UserPreferences>

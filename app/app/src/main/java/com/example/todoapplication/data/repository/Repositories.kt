@@ -7,6 +7,7 @@ import com.example.todoapplication.data.local.CategoryEntity
 import com.example.todoapplication.data.local.ChatMessageEntity
 import com.example.todoapplication.data.local.toEntity
 import com.example.todoapplication.data.model.AuthResponse
+import com.example.todoapplication.data.model.ChangePasswordInput
 import com.example.todoapplication.data.model.ChatInput
 import com.example.todoapplication.data.model.ChatResponse
 import com.example.todoapplication.data.model.DailyPlan
@@ -61,6 +62,13 @@ class AuthRepository(
 
     suspend fun register(name: String, email: String, password: String): Result<User> =
         safeApiCall { api.register(RegisterInput(email, password, name)) }
+
+    /** Đổi mật khẩu. Máy này nhận cặp token mới và vẫn đăng nhập; các máy khác bị buộc đăng nhập lại. */
+    suspend fun changePassword(currentPassword: String, newPassword: String): Result<AuthResponse> {
+        val result = safeApiCall { api.changePassword(ChangePasswordInput(currentPassword, newPassword)) }
+        result.getOrNull()?.let { auth -> sessionManager.saveTokens(auth.token, auth.refreshToken) }
+        return result
+    }
 
     /**
      * Đăng xuất: xóa phiên + dữ liệu cục bộ NGAY (UI không phải chờ mạng), rồi báo server thu hồi

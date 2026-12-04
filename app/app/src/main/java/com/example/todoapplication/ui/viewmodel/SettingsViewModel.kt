@@ -14,6 +14,7 @@ import com.example.todoapplication.data.repository.PreferencesRepository
 import com.example.todoapplication.data.repository.TaskRepository
 import com.example.todoapplication.data.sync.SyncController
 import com.example.todoapplication.di.ServiceLocator
+import com.example.todoapplication.domain.PasswordPolicy
 import com.example.todoapplication.ui.utils.WEEKDAY_SHORT
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -31,7 +32,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [TẦNG VIEWMODEL] Màn Cài đặt:
  *  - Nhịp sinh hoạt + mục tiêu ngày + ngày nghỉ (lưu server, theo tài khoản).
  *  - Thông báo: tóm tắt buổi sáng, tổng kết tuần, giờ nhắc việc "cả ngày" (lưu trên máy, áp dụng ngay).
- *  - Tài khoản: đăng xuất máy này / mọi thiết bị.
+ *  - Tài khoản: đổi mật khẩu, đăng xuất máy này / mọi thiết bị.
  */
 
 data class SettingsUiState(
@@ -159,6 +160,33 @@ class SettingsViewModel(
     fun setDigestTime(v: String) { localPrefs.setDigestTime(v); rescheduleNotifications() }
     fun setWeeklyReviewEnabled(v: Boolean) { localPrefs.setWeeklyReviewEnabled(v); rescheduleNotifications() }
     fun setAllDayReminderTime(v: String) { localPrefs.setAllDayReminderTime(v) }
+
+    // ── Đổi mật khẩu ──
+    /**
+     * Đổi mật khẩu rồi gọi [onDone] với thông báo lỗi để hiện trong hộp thoại, hoặc null nếu thành công.
+     * Máy này giữ phiên (repository lưu cặp token mới); các máy khác bị server buộc đăng nhập lại.
+     */
+    fun changePassword(currentPassword: String, newPassword: String, onDone: (errorMessage: String?) -> Unit) {
+        PasswordPolicy.check(newPassword)?.let { onDone(it); return }
+        if (newPassword == currentPassword) {
+            onDone("Mật khẩu mới phải khác mật khẩu hiện tại")
+            return
+        }
+        viewModelScope.launch {
+            val error = authRepository.changePassword(currentPassword, newPassword).exceptionOrNull()
+            onDone(
+                when {
+                    error == null -> null
+                    error is ApiException && error.code == 429 -> "Bạn thử quá nhiều lần. Vui lòng thử lại sau ít phút."
+                    // Server soạn thông báo cho các lỗi dữ liệu: sai mật khẩu hiện tại, mật khẩu mới quá yếu...
+                    error is ApiException && error.code == 400 ->
+                        error.validationMessage ?: "Không đổi được mật khẩu. Kiểm tra lại thông tin."
+                    error is ApiException -> "Không đổi được mật khẩu. Vui lòng thử lại sau."
+                    else -> "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
+                }
+            )
+        }
+    }
 
     // ── Đăng xuất ──
     /**

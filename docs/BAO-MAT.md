@@ -22,7 +22,9 @@ Hệ thống sử dụng cặp token theo chuẩn JWT (HS256):
 ### Mật khẩu
 
 - Hash bằng **bcrypt** (`DefaultCost`)
-- Giới hạn tối đa **72 byte** (giới hạn kỹ thuật của bcrypt — chặn sớm thành lỗi 400 thay vì âm thầm cắt bớt)
+- Chính sách khi đăng ký và đổi mật khẩu: tối thiểu **8 ký tự**, tối đa **72 byte** (giới hạn kỹ thuật của bcrypt — chặn sớm thành lỗi 400 thay vì âm thầm cắt bớt), không lặp một ký tự và không nằm trong danh sách mật khẩu phổ biến. Không ép chữ hoa/số (NIST SP 800-63B). Không áp khi đăng nhập, để tài khoản cũ vẫn vào được.
+- **Khóa tài khoản:** sai 5 lần liên tiếp thì từ chối đăng nhập 15 phút, kể cả khi nhập đúng. Sai email, sai mật khẩu và đang bị khóa trả cùng một thông báo `401`. Đánh đổi: người biết email có thể cố tình khóa tài khoản đó.
+- **Đổi mật khẩu:** `PUT /api/v1/account/password` cần mật khẩu hiện tại, vô hiệu mọi phiên khác (tăng `token_version`) và trả cặp token mới cho thiết bị đang dùng. Sai mật khẩu hiện tại cũng được đếm vào bộ đếm khóa.
 
 ### Thu hồi Token (Token Revocation)
 
@@ -34,7 +36,7 @@ Hệ thống sử dụng cặp token theo chuẩn JWT (HS256):
 > [!NOTE]
 > Access token đang còn hạn vẫn dùng được đến khi hết `ACCESS_TOKEN_TTL`. Đây là đánh đổi có chủ ý giữa bảo mật và hiệu năng (tránh tra cứu DB ở mỗi request).
 
-**File liên quan:** [`internal/usecase/auth/auth.go`](../backend/internal/usecase/auth/auth.go)
+**File liên quan:** [`internal/usecase/auth/auth.go`](../backend/internal/usecase/auth/auth.go), [`password.go`](../backend/internal/usecase/auth/password.go)
 
 ---
 
@@ -50,6 +52,7 @@ Sử dụng thuật toán **Token Bucket** (in-memory, per-process).
 | `POST /auth/login` | 5 lần | 5 lần/phút | Per **IP** |
 | `POST /auth/refresh` | 10 lần | 30 lần/phút | Per **IP** |
 | `POST /auth/logout` | 10 lần | 30 lần/phút | Per **IP** |
+| `PUT /account/password` | 5 lần | 1 lần/phút | Per **UserID** |
 | Mọi API đã đăng nhập | 60 request | 5 request/giây | Per **UserID** |
 | `POST /ai/chat`, `POST /ai/parse-task` | Theo `AI_RATE_PER_MINUTE` | mặc định 6 lần/phút | Per **UserID** |
 | `POST /ai/memories/trigger-extraction` | 2 lần | 1 lần/20 phút | Per **UserID** |
@@ -89,10 +92,10 @@ Mọi request bị giới hạn tối đa **1 MB** — ngăn tấn công gửi b
 
 | Nguồn | Ví dụ kiểm tra |
 |---|---|
-| Struct binding (gin) | `required`, `email`, `min=6`, `max=255`, `max=4096` (refresh token) |
+| Struct binding (gin) | `required`, `email`, `max=255`, `max=4096` (refresh token), `max=128` (mật khẩu khi đổi) |
 | Query param | Độ dài `q` ≤ 200 ký tự, `category` ≤ 50 ký tự; `status` chỉ nhận `TODO`/`COMPLETED` |
 | Body thủ công | Giờ `HH:mm` hợp lệ; weekday codes (`MON`–`SUN`); UUID hợp lệ cho memory ID |
-| Mật khẩu | Chặn sớm nếu > 72 byte trước khi đưa vào bcrypt |
+| Mật khẩu | `validatePassword`: độ dài, chặn mật khẩu phổ biến; chặn sớm nếu > 72 byte trước khi đưa vào bcrypt |
 
 ---
 
@@ -164,7 +167,24 @@ Các biện pháp này giảm rủi ro prompt injection, không loại bỏ hoà
 
 ---
 
-## 10. Dữ liệu trên thiết bị (Android)
+## 10. Log và dấu vết sự kiện
+
+- Log là JSON, mỗi sự kiện một dòng (`slog`). `log.Printf` còn lại cũng đi qua handler này.
+- Log request chỉ ghi method, mẫu đường dẫn (`/api/v1/tasks/:id`), mã trạng thái, thời gian, IP và `user_id`. Không ghi query string, body hay header.
+- Sự kiện bảo mật: `auth.login.success`, `auth.login.failed` (kèm `email_hash`), `auth.account.locked`, `auth.register.success`, `auth.refresh.failed`, `auth.logout`, `auth.password.changed`, `auth.password.change_rejected`.
+- Không ghi mật khẩu, token, email thô, nội dung chat hay trí nhớ, phản hồi thô của Gemini.
+
+**File liên quan:** [`router/logging.go`](../backend/internal/infrastructure/router/logging.go), [`cmd/api/main.go`](../backend/cmd/api/main.go)
+
+---
+
+## 11. Thư viện
+
+`govulncheck` chạy trong CI khi `backend/` đổi và mỗi tuần một lần ([workflow](../.github/workflows/govulncheck.yml)); Dependabot theo dõi Go, Gradle và GitHub Actions ([cấu hình](../.github/dependabot.yml)). Chạy tay: `cd backend && govulncheck ./...`.
+
+---
+
+## 12. Dữ liệu trên thiết bị (Android)
 
 - Token lưu trong `EncryptedSharedPreferences` (khóa trong Android Keystore).
 - File token và database cục bộ bị loại khỏi Auto Backup và chuyển máy.
@@ -172,7 +192,7 @@ Các biện pháp này giảm rủi ro prompt injection, không loại bỏ hoà
 
 ---
 
-## 11. Sơ đồ các lớp bảo mật
+## 13. Sơ đồ các lớp bảo mật
 
 ```mermaid
 flowchart TD
@@ -209,6 +229,11 @@ flowchart TD
 | JWT HS256 (access + refresh) | ✅ Có |
 | Refresh token revocation (per-device & all-devices) | ✅ Có |
 | bcrypt password hashing | ✅ Có |
+| Chính sách mật khẩu (8 ký tự, chặn mật khẩu phổ biến) | ✅ Có |
+| Khóa tài khoản sau 5 lần đăng nhập sai | ✅ Có |
+| Đổi mật khẩu, vô hiệu các phiên khác | ✅ Có |
+| Log JSON, không chứa dữ liệu nhạy cảm | ✅ Có |
+| Quét lỗ hổng thư viện Go (govulncheck, Dependabot) | ✅ Có |
 | Rate limiting (IP & UserID) | ✅ Có |
 | AI daily quota per user | ✅ Có |
 | Body size limit (1 MB) | ✅ Có |

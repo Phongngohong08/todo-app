@@ -107,6 +107,11 @@ data class LoginInput(
     val password: String
 )
 
+data class ChangePasswordInput(
+    @SerializedName("current_password") val currentPassword: String,
+    @SerializedName("new_password") val newPassword: String
+)
+
 data class ParseTaskInput(
     val text: String,
     @SerializedName("local_time") val localTime: String

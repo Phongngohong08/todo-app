@@ -13,6 +13,10 @@ type User struct {
 	TokenVersion int       `json:"-"` // tăng khi đăng xuất → thu hồi mọi refresh token đã phát
 	CreatedAt    time.Time `json:"created_at"`
 	UpdatedAt    time.Time `json:"updated_at"`
+
+	// Khóa tạm thời sau nhiều lần đăng nhập sai (không trả ra ngoài API).
+	FailedLoginAttempts int        `json:"-"`
+	LockedUntil         *time.Time `json:"-"`
 }
 
 type UserPreferences struct {
@@ -40,6 +44,16 @@ type UserRepository interface {
 	IsRefreshTokenRevoked(ctx context.Context, jti string) (bool, error)
 	// PurgeExpiredRevocations xóa bản ghi thu hồi của token đã tự hết hạn (không còn cần chặn).
 	PurgeExpiredRevocations(ctx context.Context, now time.Time) error
+
+	// RegisterFailedLogin ghi một lần nhập sai mật khẩu. Đủ maxAttempts lần liên tiếp thì khóa tài khoản
+	// lockFor và đưa bộ đếm về 0. Tăng bộ đếm và khóa trong MỘT câu lệnh để request song song không ghi đè nhau.
+	// Trả về true nếu lần này vừa bắt đầu khóa.
+	RegisterFailedLogin(ctx context.Context, userID string, maxAttempts int, lockFor time.Duration) (locked bool, err error)
+	// ResetFailedLogins xóa bộ đếm sai và gỡ khóa (sau khi đăng nhập đúng).
+	ResetFailedLogins(ctx context.Context, userID string) error
+	// UpdatePasswordAndIncrementVersion đổi mật khẩu, tăng token_version (vô hiệu mọi refresh token đã phát)
+	// và xóa bộ đếm sai/khóa trong cùng một câu lệnh.
+	UpdatePasswordAndIncrementVersion(ctx context.Context, userID, passwordHash string) error
 
 	GetPreferences(ctx context.Context, userID string) (*UserPreferences, error)
 	UpdatePreferences(ctx context.Context, prefs *UserPreferences) error

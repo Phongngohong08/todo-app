@@ -187,12 +187,14 @@ Kết quả trả về HTTP `200 OK`:
 
 Thử nghiệm đăng ký tài khoản mẫu:
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/register" -Method Post -ContentType "application/json" -Body '{"name":"Tester","email":"tester@example.com","password":"password123"}'
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/register" -Method Post -ContentType "application/json" -Body '{"name":"Tester","email":"tester@example.com","password":"Tester-2026-Xk9"}'
 ```
+
+Mật khẩu tối thiểu 8 ký tự và không được nằm trong danh sách mật khẩu phổ biến (ví dụ `password123` bị từ chối).
 
 Thử nghiệm đăng nhập:
 ```powershell
-Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body '{"email":"tester@example.com","password":"password123"}'
+Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -ContentType "application/json" -Body '{"email":"tester@example.com","password":"Tester-2026-Xk9"}'
 ```
 
 ---

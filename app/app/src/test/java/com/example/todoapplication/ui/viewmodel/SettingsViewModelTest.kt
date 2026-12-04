@@ -1,5 +1,8 @@
 package com.example.todoapplication.ui.viewmodel
 
+import com.example.todoapplication.data.model.AuthResponse
+import com.example.todoapplication.data.model.User
+import com.example.todoapplication.data.repository.ApiException
 import com.example.todoapplication.data.repository.AuthRepository
 import com.example.todoapplication.data.repository.CategoryRepository
 import com.example.todoapplication.data.repository.LocalPrefs
@@ -21,6 +24,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.any
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
@@ -93,4 +97,76 @@ class SettingsViewModelTest {
         verify(auth, never()).logout(true)
         assertEquals(SettingsEvent.ConfirmLogout(3, allDevices = true), events.single())
     }
+
+    // ── Đổi mật khẩu ──
+
+    private fun SettingsViewModel.changePasswordResult(current: String, new: String): String? {
+        var result: String? = "chưa gọi onDone"
+        changePassword(current, new) { result = it }
+        return result
+    }
+
+    @Test
+    fun `change password refuses a new password that is too short without calling the server`() = runTest(dispatcher) {
+        val message = viewModel().changePasswordResult("old-password", "short")
+
+        assertEquals("Mật khẩu phải có ít nhất 8 ký tự", message)
+        verifyBlocking(auth, never()) { changePassword(any(), any()) }
+    }
+
+    @Test
+    fun `change password refuses reusing the current password without calling the server`() = runTest(dispatcher) {
+        val message = viewModel().changePasswordResult("same-password", "same-password")
+
+        assertEquals("Mật khẩu mới phải khác mật khẩu hiện tại", message)
+        verifyBlocking(auth, never()) { changePassword(any(), any()) }
+    }
+
+    @Test
+    fun `change password succeeds and reports no error`() = runTest(dispatcher) {
+        whenever(auth.changePassword("old-password", "n3w-Passw0rd!")).thenReturn(Result.success(authResponse))
+        var result: String? = "chưa gọi onDone"
+
+        viewModel().changePassword("old-password", "n3w-Passw0rd!") { result = it }
+        advanceUntilIdle()
+
+        assertEquals(null, result)
+    }
+
+    @Test
+    fun `change password shows the message the server wrote for a rejected password`() = runTest(dispatcher) {
+        whenever(auth.changePassword("old-password", "12345678"))
+            .thenReturn(Result.failure(ApiException(400, "Mật khẩu này quá dễ đoán. Hãy chọn mật khẩu khác")))
+        var result: String? = null
+
+        viewModel().changePassword("old-password", "12345678") { result = it }
+        advanceUntilIdle()
+
+        assertEquals("Mật khẩu này quá dễ đoán. Hãy chọn mật khẩu khác", result)
+    }
+
+    @Test
+    fun `change password explains rate limiting and network failures`() = runTest(dispatcher) {
+        whenever(auth.changePassword("old-password", "n3w-Passw0rd!"))
+            .thenReturn(Result.failure(ApiException(429, "Bạn thao tác quá nhanh")))
+            .thenReturn(Result.failure(java.io.IOException("offline")))
+        val vm = viewModel()
+        val results = mutableListOf<String?>()
+
+        repeat(2) { vm.changePassword("old-password", "n3w-Passw0rd!") { results += it } }
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "Bạn thử quá nhiều lần. Vui lòng thử lại sau ít phút.",
+                "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
+            ),
+            results
+        )
+    }
+
+    private val authResponse = AuthResponse(
+        token = "access", refreshToken = "refresh", expiresIn = 900,
+        user = User(id = "u1", email = "a@b.com", name = "A", createdAt = "", updatedAt = "")
+    )
 }

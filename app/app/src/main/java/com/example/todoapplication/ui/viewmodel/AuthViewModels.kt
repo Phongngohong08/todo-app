@@ -7,6 +7,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.todoapplication.data.repository.ApiException
 import com.example.todoapplication.data.repository.AuthRepository
 import com.example.todoapplication.di.ServiceLocator
+import com.example.todoapplication.domain.PasswordPolicy
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -82,6 +83,11 @@ class RegisterViewModel(private val authRepository: AuthRepository) : ViewModel(
             viewModelScope.launch { _events.emit(AuthEvent.Error("Vui lòng điền đầy đủ thông tin")) }
             return
         }
+        // Cùng quy tắc độ dài với server: báo ngay, khỏi tốn một lượt gọi mạng
+        PasswordPolicy.check(password)?.let { message ->
+            viewModelScope.launch { _events.emit(AuthEvent.Error(message)) }
+            return
+        }
         _isLoading.value = true
         viewModelScope.launch {
             val result = authRepository.register(name.trim(), email.trim(), password)
@@ -92,7 +98,9 @@ class RegisterViewModel(private val authRepository: AuthRepository) : ViewModel(
                     // Backend: 409 = email đã dùng, 400 = dữ liệu không hợp lệ, 429 = đăng ký quá nhiều lần
                     val msg = when ((error as? ApiException)?.code) {
                         409 -> "Email này đã được sử dụng."
-                        400 -> "Thông tin chưa hợp lệ. Kiểm tra email và mật khẩu (tối thiểu 6 ký tự)."
+                        // Mật khẩu quá phổ biến... server trả thông báo cụ thể; không có thì nói chung chung
+                        400 -> (error as ApiException).validationMessage
+                            ?: "Thông tin chưa hợp lệ. Kiểm tra email và mật khẩu (tối thiểu ${PasswordPolicy.MIN_LENGTH} ký tự)."
                         429 -> "Bạn đăng ký quá nhiều lần. Vui lòng thử lại sau ít phút."
                         else -> "Đăng ký thất bại. Kiểm tra kết nối rồi thử lại."
                     }

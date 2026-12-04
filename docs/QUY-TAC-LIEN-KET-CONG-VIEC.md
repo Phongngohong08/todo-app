@@ -17,8 +17,8 @@
 
 - **R1. Đọc trước khi sửa.** Đọc nội dung hiện tại của file để không ghi đè thay đổi của nhánh kia.
 - **R2. Migration.**
-  - Liệt kê `backend/migrations/` trước khi tạo file mới. Mới nhất hiện nay: `000008`.
-  - Số đã giữ chỗ: `000009_account_lockout` (mục 1), `000010_user_timezone` (C), `000011_soft_delete` (mục 11). Việc khác lấy từ `000012`.
+  - Liệt kê `backend/migrations/` trước khi tạo file mới. Mới nhất hiện nay: `000009`.
+  - Số đã giữ chỗ: `000010_user_timezone` (C), `000011_soft_delete` (mục 11). `000009_account_lockout` (mục 1) đã dùng. Việc khác lấy từ `000012`.
   - Mỗi thay đổi một cặp `.up.sql`/`.down.sql`. Không dùng chung file, không sửa file đã phát hành. Trùng số thì API không khởi động.
   - API áp mọi version còn thiếu, nên `000011` merge trước `000010` vẫn chạy, miễn là các file không phụ thuộc nhau.
 - **R3. `UserRepository` thuộc nhánh Bảo mật.** Scheduling chỉ dùng `ListActiveUserIDs`; cần method mới (ví dụ cho C) thì phối hợp trước. Đổi interface phải cập nhật mock trong `usecase/auth/auth_test.go` và `infrastructure/router/router_test.go`.
@@ -102,12 +102,12 @@ Xong một giai đoạn và test đạt mới sang giai đoạn sau. Các việc
 | **2. Scheduling** | ⚙️ F | Digest không bị hủy khi mở app | Tái hiện trước khi sửa |
 | | ⚙️ B → A | Chống chạy trùng, rồi worker pool | A theo R6 |
 | | ⚙️ I, E | Xử lý 429, backoff và phân loại lỗi | Làm cùng nhau (cùng file) |
-| **3. Auth và schema** | 🔐 1 | Khóa tài khoản (`000009`) | — |
+| **3. Auth và schema** | 🔐 1 | Khóa tài khoản (`000009`) | ✅ Xong code |
 | | ⚙️ C | Timezone theo user (`000010`) | Sau A, B; theo R3 |
-| | 🔐 3 | Structured logging | Theo R5 |
-| | 🔐 5 → 4 | Chính sách mật khẩu, đổi mật khẩu | 5 trước 4 |
+| | 🔐 3 | Structured logging | ✅ Xong code (R5) |
+| | 🔐 5 → 4 | Chính sách mật khẩu, đổi mật khẩu | ✅ Xong code |
 | | 🔐 11 | Xóa tài khoản (`000011`) | Sau A, B |
-| | 🔐 12 | Quét lỗ hổng thư viện | — |
+| | 🔐 12 | Quét lỗ hổng thư viện | ✅ Xong code |
 | **4. Android** | 🔐 14 | Biometric | Theo R9 |
 | **5. Nặng, dài hạn** | 🔐 15 | SQLCipher | Sau E, 20 (R10) |
 | | 🔐 8, 9, 16, 17 | Mã hóa DB server, secret, pinning, root | — |

@@ -3,7 +3,7 @@ package router
 import (
 	"context"
 	"errors"
-	"log"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strconv"
@@ -53,6 +53,7 @@ type RouteManager struct {
 	tokenLimiter    *ratelimit.Limiter
 	apiLimiter      *ratelimit.Limiter
 	extractLimiter  *ratelimit.Limiter
+	passwordLimiter *ratelimit.Limiter
 	ai              *aiGuard
 }
 
@@ -101,6 +102,8 @@ func NewRouteManager(deps Dependencies, opts Options) *RouteManager {
 		apiLimiter: ratelimit.New(200*time.Millisecond, 60),
 		// Phân tích trí nhớ thủ công tốn 1 lượt LLM + nhiều lượt embedding: 2 lần dồn, 1 lần/20 phút.
 		extractLimiter: ratelimit.New(20*time.Minute, 2),
+		// Đổi mật khẩu: 5 lần dồn, sau đó 1 lần/phút mỗi user (người dùng thật hiếm khi đổi quá vài lần).
+		passwordLimiter: ratelimit.New(time.Minute, 5),
 		ai: &aiGuard{
 			perMinute: ratelimit.New(time.Minute/time.Duration(opts.AIRatePerMinute), opts.AIRatePerMinute),
 			daily:     ratelimit.NewDailyQuota(opts.AIDailyLimit, opts.Timezone),
@@ -109,7 +112,9 @@ func NewRouteManager(deps Dependencies, opts Options) *RouteManager {
 }
 
 func (rm *RouteManager) SetupRouter() (*gin.Engine, error) {
-	r := gin.Default()
+	// gin.New thay cho gin.Default: bộ ghi log và phục hồi mặc định của gin in chữ thường kèm query string
+	// (có thể chứa từ khóa tìm kiếm của người dùng) và không phải JSON.
+	r := gin.New()
 
 	// Chỉ tin X-Forwarded-For từ reverse proxy đã khai báo; nếu không, client tự đặt header để
 	// giả IP và né giới hạn tần suất theo IP.
@@ -117,7 +122,7 @@ func (rm *RouteManager) SetupRouter() (*gin.Engine, error) {
 		return nil, err
 	}
 
-	r.Use(SecurityHeadersMiddleware())
+	r.Use(SecurityHeadersMiddleware(), RequestLogMiddleware(), RecoveryMiddleware())
 	if len(rm.opts.CORSAllowedOrigins) > 0 {
 		r.Use(CORSMiddleware(rm.opts.CORSAllowedOrigins))
 	}
@@ -140,6 +145,9 @@ func (rm *RouteManager) SetupRouter() (*gin.Engine, error) {
 		protected := api.Group("")
 		protected.Use(AuthMiddleware(rm.authUC), RateLimitMiddleware(rm.apiLimiter, byUserID))
 		{
+			// Tài khoản. KHÔNG đặt dưới /auth/: NetworkClient bỏ qua tự refresh token cho mọi đường dẫn chứa /auth/.
+			protected.PUT("/account/password", RateLimitMiddleware(rm.passwordLimiter, byUserID), rm.handleChangePassword)
+
 			// User Preferences
 			protected.GET("/preferences", rm.handleGetPreferences)
 			protected.PUT("/preferences", rm.handleUpdatePreferences)
@@ -198,7 +206,7 @@ func (rm *RouteManager) handleHealth(c *gin.Context) {
 		ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 		defer cancel()
 		if err := rm.opts.HealthCheck(ctx); err != nil {
-			log.Printf("[HEALTH] database check failed: %v", err)
+			slog.Error("health.database_check_failed", "error", err.Error())
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unavailable"})
 			return
 		}
@@ -220,6 +228,7 @@ func (rm *RouteManager) handleRegister(c *gin.Context) {
 		return
 	}
 
+	slog.Info("auth.register.success", "user_id", user.ID, "ip", c.ClientIP())
 	c.JSON(http.StatusCreated, user)
 }
 
@@ -231,10 +240,36 @@ func (rm *RouteManager) handleLogin(c *gin.Context) {
 
 	res, err := rm.authUC.Login(c.Request.Context(), input)
 	if err != nil {
+		if errors.Is(err, domain.ErrInvalidCredentials) {
+			slog.Warn("auth.login.failed", "email_hash", hashEmail(input.Email), "ip", c.ClientIP())
+		}
 		respondError(c, err)
 		return
 	}
 
+	slog.Info("auth.login.success", "user_id", res.User.ID, "ip", c.ClientIP())
+	c.JSON(http.StatusOK, res)
+}
+
+// handleChangePassword đổi mật khẩu của người đang đăng nhập và trả cặp token mới cho thiết bị này.
+func (rm *RouteManager) handleChangePassword(c *gin.Context) {
+	var input auth.ChangePasswordInput
+	if !bindJSON(c, &input) {
+		return
+	}
+
+	userID := c.GetString("userID")
+	res, err := rm.authUC.ChangePassword(c.Request.Context(), userID, input.CurrentPassword, input.NewPassword)
+	if err != nil {
+		var validation *domain.ValidationError
+		if errors.As(err, &validation) {
+			slog.Warn("auth.password.change_rejected", "user_id", userID, "ip", c.ClientIP())
+		}
+		respondError(c, err)
+		return
+	}
+
+	slog.Info("auth.password.changed", "user_id", userID, "ip", c.ClientIP())
 	c.JSON(http.StatusOK, res)
 }
 
@@ -250,6 +285,9 @@ func (rm *RouteManager) handleRefresh(c *gin.Context) {
 
 	res, err := rm.authUC.Refresh(c.Request.Context(), input.RefreshToken)
 	if err != nil {
+		if errors.Is(err, domain.ErrInvalidToken) {
+			slog.Warn("auth.refresh.failed", "ip", c.ClientIP())
+		}
 		respondError(c, err)
 		return
 	}
@@ -276,6 +314,7 @@ func (rm *RouteManager) handleLogout(c *gin.Context) {
 		return
 	}
 
+	slog.Info("auth.logout", "all_devices", input.AllDevices, "ip", c.ClientIP())
 	c.Status(http.StatusNoContent)
 }
 
@@ -842,7 +881,7 @@ func (rm *RouteManager) locationParam(c *gin.Context) (*time.Location, bool) {
 	}
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
-		log.Printf("[API] unknown tz %q, falling back to %s", tz, rm.opts.Timezone)
+		slog.Warn("api.unknown_timezone", "tz_length", len(tz), "fallback", rm.opts.Timezone.String())
 		return rm.opts.Timezone, true
 	}
 	return loc, true
@@ -923,5 +962,6 @@ func respondError(c *gin.Context, err error) {
 }
 
 func logAPIError(c *gin.Context, status int, err error) {
-	log.Printf("[API ERROR] %s %s | Status: %d | Error: %v", c.Request.Method, c.Request.URL.Path, status, err)
+	// route là mẫu đường dẫn (vd /api/v1/tasks/:id), không phải đường dẫn thật, nên không lẫn ID của người dùng.
+	slog.Error("api.error", "method", c.Request.Method, "route", c.FullPath(), "status", status, "error", err.Error())
 }

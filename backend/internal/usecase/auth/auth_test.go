@@ -168,6 +168,36 @@ func (m *mockUserRepo) IsRefreshTokenRevoked(ctx context.Context, jti string) (b
 }
 func (m *mockUserRepo) PurgeExpiredRevocations(ctx context.Context, now time.Time) error { return nil }
 
+// Ba hàm dưới mô phỏng đúng ngữ nghĩa câu lệnh SQL trong user_repository.go.
+func (m *mockUserRepo) RegisterFailedLogin(ctx context.Context, userID string, maxAttempts int, lockFor time.Duration) (bool, error) {
+	u := m.byID[userID]
+	if u == nil {
+		return false, nil
+	}
+	if u.FailedLoginAttempts+1 >= maxAttempts {
+		until := time.Now().Add(lockFor)
+		u.FailedLoginAttempts = 0
+		u.LockedUntil = &until
+		return true, nil
+	}
+	u.FailedLoginAttempts++
+	return false, nil
+}
+func (m *mockUserRepo) ResetFailedLogins(ctx context.Context, userID string) error {
+	u := m.byID[userID]
+	u.FailedLoginAttempts = 0
+	u.LockedUntil = nil
+	return nil
+}
+func (m *mockUserRepo) UpdatePasswordAndIncrementVersion(ctx context.Context, userID, passwordHash string) error {
+	u := m.byID[userID]
+	u.PasswordHash = passwordHash
+	u.TokenVersion++
+	u.FailedLoginAttempts = 0
+	u.LockedUntil = nil
+	return nil
+}
+
 // Đăng xuất trên máy A không được đá máy B ra.
 func TestLogout_SingleDeviceKeepsOtherDevicesSignedIn(t *testing.T) {
 	uc, _, deviceA := setup(t)

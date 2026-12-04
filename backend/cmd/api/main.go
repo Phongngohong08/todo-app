@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
@@ -29,6 +30,10 @@ import (
 const shutdownTimeout = 20 * time.Second
 
 func main() {
+	// Log dạng JSON một dòng mỗi sự kiện. Lệnh này cũng chuyển output của log.Printf/log.Fatalf (còn dùng ở
+	// nhiều nơi) qua handler JSON, nên không phải sửa từng chỗ. Không log email thô, token, nội dung chat hay trí nhớ.
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
 	// 0. Cấu hình sai (vd JWT_SECRET trống/mặc định) → dừng ngay, không chạy với cấu hình không an toàn
 	cfg, err := config.Load()
 	if err != nil {

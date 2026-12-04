@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,6 +34,8 @@ import androidx.navigation.NavController
 import com.example.todoapplication.data.repository.CategoryRepository
 import com.example.todoapplication.data.repository.ThemeController
 import com.example.todoapplication.data.repository.ThemeMode
+import com.example.todoapplication.domain.PasswordPolicy
+import com.example.todoapplication.ui.components.AppTextField
 import com.example.todoapplication.ui.components.rememberNotificationPermissionRequest
 import com.example.todoapplication.ui.navigation.Screen
 import com.example.todoapplication.ui.theme.PriorityHighColor
@@ -70,6 +73,7 @@ fun SettingsScreen(
     val allDayReminder by settingsViewModel.allDayReminderTime.collectAsStateWithLifecycle()
     val askNotificationPermission = rememberNotificationPermissionRequest()
     var confirmLogout by remember { mutableStateOf<SettingsEvent.ConfirmLogout?>(null) }
+    var showChangePassword by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { settingsViewModel.load() }
     LaunchedEffect(Unit) {
@@ -82,6 +86,20 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showChangePassword) {
+        ChangePasswordDialog(
+            onDismiss = { showChangePassword = false },
+            onSubmit = { current, new, done ->
+                settingsViewModel.changePassword(current, new) { error ->
+                    if (error == null) {
+                        Toast.makeText(context, "Đã đổi mật khẩu. Các thiết bị khác sẽ phải đăng nhập lại.", Toast.LENGTH_LONG).show()
+                    }
+                    done(error)
+                }
+            }
+        )
     }
 
     confirmLogout?.let { pending ->
@@ -391,6 +409,11 @@ fun SettingsScreen(
                     // Tài khoản
                     SettingsSection(title = "👤 Tài khoản") {
                         OutlinedButton(
+                            onClick = { showChangePassword = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Đổi mật khẩu") }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
                             onClick = { settingsViewModel.requestLogout(allDevices = false) },
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Đăng xuất khỏi máy này") }
@@ -434,6 +457,87 @@ fun SettingsScreen(
             }
         }
     }
+}
+
+/**
+ * Hộp thoại đổi mật khẩu. [onSubmit] gọi `done(null)` khi thành công hoặc `done("lỗi")` để hiện ngay trong hộp thoại.
+ * Mật khẩu chỉ nằm trong state của hộp thoại, đóng là mất.
+ */
+@Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (current: String, new: String, done: (String?) -> Unit) -> Unit
+) {
+    var current by remember { mutableStateOf("") }
+    var new by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!saving) onDismiss() },
+        title = { Text("Đổi mật khẩu", color = MaterialTheme.colorScheme.onSurface) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                AppTextField(
+                    value = current,
+                    onValueChange = { current = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "Mật khẩu hiện tại",
+                    keyboardType = KeyboardType.Password,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !saving
+                )
+                AppTextField(
+                    value = new,
+                    onValueChange = { new = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "Mật khẩu mới (ít nhất ${PasswordPolicy.MIN_LENGTH} ký tự)",
+                    keyboardType = KeyboardType.Password,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !saving
+                )
+                AppTextField(
+                    value = confirm,
+                    onValueChange = { confirm = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "Nhập lại mật khẩu mới",
+                    keyboardType = KeyboardType.Password,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !saving
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+                Text(
+                    "Các thiết bị khác đang đăng nhập sẽ bị đăng xuất.",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !saving && current.isNotEmpty() && new.isNotEmpty() && confirm.isNotEmpty(),
+                onClick = {
+                    if (new != confirm) {
+                        error = "Mật khẩu nhập lại không khớp"
+                        return@TextButton
+                    }
+                    saving = true
+                    onSubmit(current, new) { message ->
+                        saving = false
+                        if (message == null) onDismiss() else error = message
+                    }
+                }
+            ) {
+                if (saving) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Xác nhận", color = MaterialTheme.colorScheme.primary)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !saving) { Text("Hủy", color = MaterialTheme.colorScheme.primary) }
+        },
+        containerColor = MaterialTheme.colorScheme.surface
+    )
 }
 
 @Composable

@@ -118,6 +118,7 @@ class FakeServer : ApiService {
     override suspend fun login(input: LoginInput): Response<AuthResponse> = unsupported()
     override fun refreshToken(input: RefreshTokenInput): Call<AuthResponse> = unsupported()
     override suspend fun logout(input: LogoutInput): Response<Unit> = unsupported()
+    override suspend fun changePassword(input: ChangePasswordInput): Response<AuthResponse> = unsupported()
     override suspend fun getPreferences(): Response<UserPreferences> = unsupported()
     override suspend fun updatePreferences(prefs: UserPreferences): Response<UserPreferences> = unsupported()
     override suspend fun getDailyPlan(date: String?, localTime: String?, timezone: String?): Response<DailyPlan> = unsupported()

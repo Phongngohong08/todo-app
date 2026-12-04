@@ -11,18 +11,18 @@
 
 | Mục | Đề xuất | Phạm vi | Ưu tiên | Độ khó | Hiện trạng |
 |---|---|---|---|---|---|
-| [1](#m1) | Khóa tài khoản sau nhiều lần đăng nhập sai | Backend | 🔴 Cao | ⭐⭐ | Chưa làm (mới chặn theo IP) |
-| [3](#m3) | Structured Logging và Audit Trail | Backend | 🔴 Cao | ⭐⭐ | Chưa làm |
 | [14](#m14) | Khóa app bằng sinh trắc học | Android | 🔴 Cao | ⭐⭐ | Chưa làm |
-| [4](#m4) | Đổi mật khẩu | Backend + Android | 🟠 Trung bình | ⭐⭐ | Chưa có tính năng |
-| [5](#m5) | Chính sách mật khẩu | Backend + Android | 🟠 Trung bình | ⭐ | Mới yêu cầu tối thiểu 6 ký tự |
 | [15](#m15) | Mã hóa database cục bộ | Android | 🟠 Trung bình | ⭐⭐⭐ | Chưa làm |
 | [8](#m8) | Mã hóa dữ liệu nhạy cảm trong DB server | Backend | 🟠 Trung bình | ⭐⭐⭐ | Chưa làm |
 | [11](#m11) | Xóa tài khoản | Backend + Android | 🟡 Thấp | ⭐⭐⭐ | Chưa làm |
-| [12](#m12) | Quét lỗ hổng thư viện | CI | 🟡 Thấp | ⭐ | Chưa có CI |
 | [9](#m9) | Quản lý secret | Hạ tầng | 🟡 Thấp | ⭐⭐ | Dùng `.env` (đã gitignore) |
 | [16](#m16) | Certificate Pinning | Android | 🟡 Thấp | ⭐⭐ | Chưa làm |
 | [17](#m17) | Phát hiện thiết bị root | Android | 🟡 Thấp | ⭐ | Chưa làm |
+| [1](#m1) | Khóa tài khoản sau nhiều lần đăng nhập sai | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** (migration `000009` tự áp khi API khởi động) |
+| [3](#m3) | Structured Logging và Audit Trail | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** |
+| [4](#m4) | Đổi mật khẩu | Backend + Android | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy và phát hành app** |
+| [5](#m5) | Chính sách mật khẩu | Backend + Android | ✅ Đã làm | ⭐ | Xong code, **cần deploy và phát hành app** |
+| [12](#m12) | Quét lỗ hổng thư viện | CI | ✅ Đã làm | ⭐ | Đã vá thư viện Go; workflow chạy khi nhánh vào `main` |
 | [2](#m2) | Security Headers | Backend | ✅ Đã làm | ⭐ | Xong code, **cần deploy** |
 | [6](#m6) | Giới hạn dữ liệu gửi sang AI | Backend + Android | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy và phát hành app** |
 | [7](#m7) | Chống Prompt Injection | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** |
@@ -37,75 +37,6 @@ Thứ tự ưu tiên thể hiện mức rủi ro. Thứ tự thực hiện (có 
 ---
 
 ## 🔴 Ưu tiên cao
-
-<a id="m1"></a>
-### 1. Khóa tài khoản sau nhiều lần đăng nhập sai
-
-**Vấn đề:** Rate limiter chỉ chặn theo IP. Kẻ tấn công dùng nhiều IP vẫn dò được mật khẩu của một email cụ thể.
-
-**Giải pháp:** Đếm số lần sai theo tài khoản, khóa 15 phút sau 5 lần sai liên tiếp, reset khi đăng nhập đúng.
-
-```sql
--- 000009_account_lockout.up.sql (kèm file .down.sql)
-ALTER TABLE users
-  ADD COLUMN IF NOT EXISTS failed_login_attempts INT NOT NULL DEFAULT 0,
-  ADD COLUMN IF NOT EXISTS locked_until TIMESTAMP WITH TIME ZONE;
-```
-
-Tăng bộ đếm và khóa trong **một** câu lệnh để các request song song không ghi đè nhau. Bộ đếm về 0 khi bắt đầu khóa:
-
-```sql
--- RegisterFailedLogin
-UPDATE users SET
-  failed_login_attempts = CASE WHEN failed_login_attempts + 1 >= 5 THEN 0 ELSE failed_login_attempts + 1 END,
-  locked_until = CASE WHEN failed_login_attempts + 1 >= 5 THEN NOW() + INTERVAL '15 minutes' ELSE locked_until END
-WHERE id = $1;
-```
-
-```go
-// auth.go — Login, sau khi đã tìm thấy user
-if user.LockedUntil != nil && time.Now().Before(*user.LockedUntil) {
-    return nil, domain.ErrInvalidCredentials
-}
-if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(input.Password)) != nil {
-    if err := u.userRepo.RegisterFailedLogin(ctx, user.ID); err != nil {
-        return nil, err
-    }
-    return nil, domain.ErrInvalidCredentials
-}
-if err := u.userRepo.ResetFailedLogins(ctx, user.ID); err != nil {
-    return nil, err
-}
-```
-
-> [!IMPORTANT]
-> - Mọi trường hợp thất bại (sai email, sai mật khẩu, đang bị khóa) trả cùng thông báo `"Email hoặc mật khẩu không đúng"`.
-> - Đánh đổi: người ngoài biết email có thể cố tình khóa tài khoản đó. Nếu không chấp nhận được, thay bằng rate limit theo email (dùng lại `ratelimit.Limiter`, không cần migration).
-> - Hiện `/auth/register` trả `409 Email đã được sử dụng` nên vẫn dò được email nào đã đăng ký. Mục này không giải quyết điểm đó.
-
-**Hoàn thành khi:** có test cho các ca: khóa sau 5 lần sai, mật khẩu đúng trong lúc khóa vẫn bị từ chối, hết 15 phút đăng nhập lại được, đăng nhập đúng thì reset bộ đếm.
-
-<a id="m3"></a>
-### 3. Structured Logging và Audit Trail
-
-**Vấn đề:**
-- Log dùng `log.Printf` dạng chữ, không ghi sự kiện bảo mật (đăng nhập, đăng xuất, bị khóa).
-- Log đang chứa dữ liệu người dùng: nội dung trí nhớ ([memory.go](../backend/internal/usecase/memory/memory.go)) và phản hồi thô của Gemini nằm trong thông báo lỗi ([gemini.go](../backend/internal/infrastructure/gemini/gemini.go)).
-
-**Giải pháp:**
-1. Trong `main.go`: `slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))`. Lệnh này cũng chuyển output của `log.Printf` qua handler JSON, nên không phải sửa các file khác.
-2. Ghi sự kiện auth ở tầng handler (`router.go`), nơi có IP của client:
-
-```go
-slog.Info("auth.login.success", "user_id", userID, "ip", c.ClientIP())
-slog.Warn("auth.login.failed", "email_hash", hashEmail(input.Email), "ip", c.ClientIP())
-```
-
-3. Bỏ nội dung người dùng khỏi log; chỉ ghi ID, độ dài, loại lỗi.
-
-Thêm bảng `audit_logs` chỉ khi cần lưu dài hạn.
-
-**Hoàn thành khi:** log là JSON; không có mật khẩu, token, email thô, nội dung chat hay trí nhớ.
 
 <a id="m14"></a>
 ### 14. Khóa app bằng sinh trắc học
@@ -135,58 +66,6 @@ val authenticators =
 ---
 
 ## 🟠 Ưu tiên trung bình
-
-<a id="m4"></a>
-### 4. Đổi mật khẩu
-
-**Vấn đề:** Chưa có chức năng đổi mật khẩu. Người dùng nghi lộ mật khẩu không tự đổi được.
-
-**Giải pháp:** `PUT /api/v1/account/password` (nhóm route đã đăng nhập, có rate limit riêng), yêu cầu mật khẩu cũ, tăng `token_version` để vô hiệu các phiên khác, **trả cặp token mới** cho thiết bị đang dùng.
-
-```go
-func (u *AuthUseCase) ChangePassword(ctx context.Context, userID, oldPassword, newPassword string) (*AuthResponse, error) {
-    user, err := u.userRepo.GetByID(ctx, userID)
-    if err != nil {
-        return nil, err
-    }
-    if user == nil || bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(oldPassword)) != nil {
-        return nil, domain.NewValidationError("Mật khẩu hiện tại không đúng")
-    }
-    if err := validatePassword(newPassword); err != nil { // mục 5
-        return nil, err
-    }
-    hash, err := bcrypt.GenerateFromPassword([]byte(newPassword), bcrypt.DefaultCost)
-    if err != nil {
-        return nil, err
-    }
-    if err := u.userRepo.UpdatePasswordAndIncrementVersion(ctx, userID, string(hash)); err != nil {
-        return nil, err
-    }
-    user, err = u.userRepo.GetByID(ctx, userID) // lấy token_version mới
-    if err != nil {
-        return nil, err
-    }
-    return u.buildAuthResponse(user)
-}
-```
-
-> [!IMPORTANT]
-> - Không đặt route dưới `/auth/`: [NetworkClient](../app/app/src/main/java/com/example/todoapplication/data/api/NetworkClient.kt) bỏ qua tự refresh token cho mọi đường dẫn chứa `/auth/`.
-> - Sai mật khẩu cũ trả `400`, không trả `401`, để app không hiểu nhầm là hết phiên.
-
-**Hoàn thành khi:** thiết bị đang dùng vẫn đăng nhập; thiết bị khác bị từ chối ở lần refresh kế tiếp; app có màn đổi mật khẩu.
-
-<a id="m5"></a>
-### 5. Chính sách mật khẩu
-
-**Vấn đề:** Chỉ kiểm tra `min=6`, nên `"123456"` hợp lệ.
-
-**Giải pháp:** Tối thiểu 8 ký tự, tối đa 72 byte, chặn danh sách mật khẩu phổ biến. Không ép chữ hoa/chữ thường/chữ số: NIST SP 800-63B khuyến cáo không áp quy tắc thành phần vì người dùng đối phó bằng mẫu dễ đoán.
-
-- Viết `validatePassword()` dùng chung cho `Register` và `ChangePassword`. **Không** áp khi đăng nhập, để tài khoản cũ vẫn vào được.
-- Sửa phía app: [RegisterScreen.kt](../app/app/src/main/java/com/example/todoapplication/ui/screens/RegisterScreen.kt) (nhãn và kiểm tra 6 ký tự), [AuthViewModels.kt](../app/app/src/main/java/com/example/todoapplication/ui/viewmodel/AuthViewModels.kt) (thông báo lỗi 400).
-
-**Hoàn thành khi:** backend và app dùng cùng một quy tắc; test đăng ký được cập nhật.
 
 <a id="m15"></a>
 ### 15. Mã hóa database cục bộ
@@ -241,19 +120,6 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
 - Email chưa dùng lại được trong 30 ngày chờ.
 
 **Hoàn thành khi:** sau job xóa, không còn dữ liệu của người dùng trong Postgres và Qdrant.
-
-<a id="m12"></a>
-### 12. Quét lỗ hổng thư viện
-
-**Vấn đề:** Không có quy trình tự động phát hiện thư viện có lỗ hổng. Repo chưa có CI.
-
-**Giải pháp:** Chạy thủ công ngay, sau đó đưa vào CI; bật Dependabot cho cả Go module và Gradle.
-
-```bash
-cd backend
-go install golang.org/x/vuln/cmd/govulncheck@latest
-govulncheck ./...
-```
 
 <a id="m9"></a>
 ### 9. Quản lý secret
@@ -323,6 +189,54 @@ govulncheck ./...
 **Đánh đổi:** thay đổi chưa đồng bộ không chuyển sang máy mới. Bản sao lưu đã tạo trước đây vẫn còn trên cloud cho tới khi bị ghi đè.
 
 **Còn lại:** kiểm chứng sao lưu rồi khôi phục trên thiết bị thật: chưa đăng nhập thì không có task cũ.
+
+<a id="m1"></a>
+### 1. Khóa tài khoản sau nhiều lần đăng nhập sai
+
+**Đã làm:** migration `000009_account_lockout` thêm `failed_login_attempts` và `locked_until`. Sai 5 lần liên tiếp thì khóa 15 phút; đăng nhập đúng thì xóa bộ đếm. Tăng bộ đếm và khóa nằm trong **một** câu lệnh SQL (`RegisterFailedLogin` trong [user_repository.go](../backend/internal/infrastructure/db/user_repository.go)) nên các request song song không ghi đè nhau. Sai email, sai mật khẩu và đang bị khóa cùng trả `"Email hoặc mật khẩu không đúng"`; mật khẩu đúng trong lúc khóa vẫn bị từ chối. Khi tài khoản vừa bị khóa, log ghi `auth.account.locked`. Test: [lockout_test.go](../backend/internal/usecase/auth/lockout_test.go).
+
+**Đánh đổi:** người ngoài biết email có thể cố tình khóa tài khoản đó, và lặp lại ngay khi hết khóa để giữ khóa liên tục (giới hạn theo IP chỉ làm chậm: 5 lần/phút mỗi IP). Người dùng thật cũng không được báo là đang bị khóa. Nếu không chấp nhận, thay bằng rate limit theo email (dùng lại `ratelimit.Limiter`, không cần migration).
+
+**Còn lại:** `/auth/register` trả `409 Email đã được sử dụng` nên vẫn dò được email nào đã đăng ký.
+
+<a id="m3"></a>
+### 3. Structured Logging và Audit Trail
+
+**Đã làm:**
+- `slog.SetDefault` với handler JSON trong [main.go](../backend/cmd/api/main.go); `log.Printf` còn lại cũng đi qua handler này.
+- Log request và phục hồi panic thay cho bộ mặc định của gin ([logging.go](../backend/internal/infrastructure/router/logging.go)): ghi method, mẫu đường dẫn (`/api/v1/tasks/:id`), mã trạng thái, thời gian, IP, `user_id`. Không ghi query string (có thể chứa từ khóa tìm kiếm), body hay header. `/healthz` không ghi.
+- Sự kiện bảo mật: `auth.login.success`, `auth.login.failed` (kèm `email_hash`), `auth.account.locked`, `auth.register.success`, `auth.refresh.failed`, `auth.logout`, `auth.password.changed`, `auth.password.change_rejected`.
+- Bỏ nội dung người dùng khỏi log: nội dung trí nhớ ([memory.go](../backend/internal/usecase/memory/memory.go)) và phản hồi thô của Gemini trong thông báo lỗi ([gemini.go](../backend/internal/infrastructure/gemini/gemini.go)); chỉ ghi ID và độ dài.
+
+Test: [account_test.go](../backend/internal/infrastructure/router/account_test.go) kiểm log là JSON và không chứa email, mật khẩu, token hay từ khóa tìm kiếm.
+
+**Còn lại:**
+- `email_hash` là SHA-256 rút gọn của email để đối chiếu các lần thử vào cùng một tài khoản, không phải cách ẩn danh hoàn toàn.
+- Log có IP và `user_id` (dữ liệu cá nhân): đặt thời hạn lưu và xoay vòng log trên server. Chưa có bảng `audit_logs`; chỉ thêm khi cần lưu dài hạn.
+
+<a id="m5"></a>
+### 5. Chính sách mật khẩu
+
+**Đã làm:** `validatePassword` ([password.go](../backend/internal/usecase/auth/password.go)) dùng chung cho đăng ký và đổi mật khẩu: tối thiểu 8 ký tự, tối đa 72 byte, chặn mật khẩu chỉ lặp một ký tự và 94 mật khẩu phổ biến (không phân biệt hoa/thường, gồm vài mật khẩu tiếng Việt). Không ép chữ hoa, chữ thường hay chữ số (NIST SP 800-63B). **Không** áp khi đăng nhập nên tài khoản cũ vẫn vào được. Phía app: [PasswordPolicy.kt](../app/app/src/main/java/com/example/todoapplication/domain/PasswordPolicy.kt) kiểm độ dài ngay trên máy, các lỗi còn lại hiện thông báo server trả về.
+
+**Còn lại:** danh sách nhỏ, chỉ chặn các mật khẩu quá hiển nhiên. Muốn chặt hơn thì dùng danh sách lớn hoặc dịch vụ kiểm tra mật khẩu bị lộ (k-anonymity).
+
+<a id="m4"></a>
+### 4. Đổi mật khẩu
+
+**Đã làm:** `PUT /api/v1/account/password` (nhóm route đã đăng nhập, giới hạn 5 lần dồn rồi 1 lần/phút mỗi người dùng), body `current_password`, `new_password`. Đổi xong tăng `token_version` nên các thiết bị khác bị từ chối ở lần refresh kế tiếp; thiết bị đang dùng nhận cặp token mới trong phản hồi và app lưu lại ngay. Sai mật khẩu hiện tại trả `400` (không phải `401`, để app không hiểu nhầm là hết phiên). Mật khẩu mới phải khác mật khẩu hiện tại. Lần nhập sai mật khẩu hiện tại được đếm chung với đăng nhập (mục 1), nên kẻ giữ access token bị đánh cắp không thử mật khẩu vô hạn. App: nút **Đổi mật khẩu** trong Cài đặt → Tài khoản. Test: [password_test.go](../backend/internal/usecase/auth/password_test.go), [account_test.go](../backend/internal/infrastructure/router/account_test.go), [SettingsViewModelTest.kt](../app/app/src/test/java/com/example/todoapplication/ui/viewmodel/SettingsViewModelTest.kt).
+
+**Lưu ý:** access token của các thiết bị khác vẫn dùng được tới khi hết hạn (tối đa `ACCESS_TOKEN_TTL`, mặc định 15 phút).
+
+<a id="m12"></a>
+### 12. Quét lỗ hổng thư viện
+
+**Đã làm:** chạy `govulncheck ./...` ngày 03/12/2026: 10 lỗ hổng ảnh hưởng tới mã, thuộc bốn thư viện gián tiếp (`golang.org/x/net`, `google.golang.org/grpc`, `golang.org/x/text`, `github.com/quic-go/quic-go`). Đã nâng các thư viện này (kéo theo `golang.org/x/crypto`, `opentelemetry` và vài thư viện khác); quét lại: 0 lỗ hổng, 104 test backend đạt. Thêm [dependabot.yml](../.github/dependabot.yml) (Go, Gradle, GitHub Actions) và workflow [govulncheck.yml](../.github/workflows/govulncheck.yml) chạy khi `backend/` đổi và mỗi tuần một lần.
+
+**Còn lại:**
+- Chưa quét thư viện Android; Dependabot cho Gradle sẽ báo.
+- Workflow chưa chạy trên GitHub: nó chạy lần đầu khi có pull request hoặc khi nhánh vào `main`.
+- Thư viện đã nâng khá nhiều bậc (`grpc` 1.66 → 1.83); cần thử các tính năng gọi Gemini trên môi trường thật trước khi deploy.
 
 <a id="m18"></a>
 ### 18. Kiểm tra chủ sở hữu khi xóa trí nhớ AI

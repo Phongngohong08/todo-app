@@ -49,10 +49,18 @@ class MainActivity : ComponentActivity() {
         val splashScreen = installSplashScreen()
         super.onCreate(savedInstanceState)
         splashScreen.setOnExitAnimationListener { splash ->
-            splash.iconView.animate()
-                .scaleX(1.2f).scaleY(1.2f)
-                .setDuration(SPLASH_EXIT_MS)
-                .start()
+            // Chỉ khi launcher mở app thì màn khởi động mới có icon. Mở từ thông báo, Cài đặt, ứng dụng khác...
+            // thì Android dùng màn chỉ có màu nền, và getter iconView của core-splashscreen 1.0.1 ném
+            // NullPointerException (`platformView.iconView!!`). Icon chỉ là hiệu ứng phụ nên bỏ qua khi không có,
+            // vẫn chạy phần mờ dần bên dưới để màn khởi động được gỡ.
+            try {
+                splash.iconView.animate()
+                    .scaleX(1.2f).scaleY(1.2f)
+                    .setDuration(SPLASH_EXIT_MS)
+                    .start()
+            } catch (e: NullPointerException) {
+                // không có icon
+            }
             splash.view.animate()
                 .alpha(0f)
                 .setDuration(SPLASH_EXIT_MS)

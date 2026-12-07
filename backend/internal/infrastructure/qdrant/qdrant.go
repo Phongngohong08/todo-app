@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -270,17 +271,27 @@ func (c *QdrantClient) MaxSimilarity(ctx context.Context, userID string, vector 
 // để người dùng không xóa được trí nhớ của người khác.
 // Ví dụ: Delete(ctx, "u1", "a1b2")  → gỡ điểm "a1b2" nếu nó thuộc "u1".
 func (c *QdrantClient) Delete(ctx context.Context, userID, id string) error {
+	return c.deleteByFilter(ctx, []map[string]interface{}{
+		{"has_id": []string{id}},
+		{"key": "user_id", "match": map[string]interface{}{"value": userID}},
+	})
+}
+
+// DeleteAllByUser xóa mọi trí nhớ của một user (khi xóa hẳn tài khoản).
+func (c *QdrantClient) DeleteAllByUser(ctx context.Context, userID string) error {
+	if userID == "" {
+		return errors.New("delete memories: empty user id")
+	}
+	return c.deleteByFilter(ctx, []map[string]interface{}{
+		{"key": "user_id", "match": map[string]interface{}{"value": userID}},
+	})
+}
+
+// deleteByFilter xóa các điểm thỏa MỌI điều kiện must. Không bao giờ gọi với must rỗng (sẽ xóa cả collection).
+func (c *QdrantClient) deleteByFilter(ctx context.Context, must []map[string]interface{}) error {
 	url := fmt.Sprintf("%s/collections/%s/points/delete?wait=true", c.baseURL, c.collection)
 
-	payload := map[string]interface{}{
-		"filter": map[string]interface{}{
-			"must": []map[string]interface{}{
-				{"has_id": []string{id}},
-				{"key": "user_id", "match": map[string]interface{}{"value": userID}},
-			},
-		},
-	}
-	bodyBytes, _ := json.Marshal(payload)
+	bodyBytes, _ := json.Marshal(map[string]interface{}{"filter": map[string]interface{}{"must": must}})
 
 	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewBuffer(bodyBytes))
 	if err != nil {

@@ -17,6 +17,9 @@ type User struct {
 	// Khóa tạm thời sau nhiều lần đăng nhập sai (không trả ra ngoài API).
 	FailedLoginAttempts int        `json:"-"`
 	LockedUntil         *time.Time `json:"-"`
+
+	// DeletedAt khác nil: người dùng đã yêu cầu xóa tài khoản, chờ xóa hẳn. Không đăng nhập được nữa.
+	DeletedAt *time.Time `json:"-"`
 }
 
 type UserPreferences struct {
@@ -54,6 +57,13 @@ type UserRepository interface {
 	// UpdatePasswordAndIncrementVersion đổi mật khẩu, tăng token_version (vô hiệu mọi refresh token đã phát)
 	// và xóa bộ đếm sai/khóa trong cùng một câu lệnh.
 	UpdatePasswordAndIncrementVersion(ctx context.Context, userID, passwordHash string) error
+
+	// MarkDeleted đánh dấu xóa mềm và tăng token_version (vô hiệu mọi refresh token đã phát).
+	MarkDeleted(ctx context.Context, userID string) error
+	// ListDeletedBefore trả về tài khoản đã đánh dấu xóa trước thời điểm cutoff.
+	ListDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error)
+	// HardDelete xóa hẳn một tài khoản ĐÃ đánh dấu xóa; dữ liệu liên quan trong Postgres tự xóa theo cascade.
+	HardDelete(ctx context.Context, userID string) error
 
 	GetPreferences(ctx context.Context, userID string) (*UserPreferences, error)
 	UpdatePreferences(ctx context.Context, prefs *UserPreferences) error

@@ -17,6 +17,7 @@ import (
 	"todo-backend/internal/infrastructure/qdrant"
 	"todo-backend/internal/infrastructure/router"
 	"todo-backend/internal/infrastructure/worker"
+	"todo-backend/internal/usecase/account"
 	"todo-backend/internal/usecase/auth"
 	"todo-backend/internal/usecase/category"
 	"todo-backend/internal/usecase/coach"
@@ -127,6 +128,9 @@ func main() {
 	//    (trích xuất trí nhớ 01:00, tạo sẵn lịch trình ngày 04:00 — theo APP_TIMEZONE)
 	scheduler := worker.NewScheduler(userRepo, planUC, memoryUC, cfg.Timezone)
 	go scheduler.Start(ctx)
+
+	// Xóa hẳn tài khoản đã yêu cầu xóa quá 30 ngày (kiểm tra khi khởi động và mỗi 6 giờ)
+	go worker.RunAccountPurge(ctx, account.NewPurger(userRepo, qdrantClient, auth.AccountRetention), 6*time.Hour)
 
 	// Timeout để client chậm/treo không giữ kết nối mãi. WriteTimeout phải dài hơn thời gian gọi Gemini
 	// (lập lịch/phân tích có thể mất 30–60s) và ngắn hơn proxy_read_timeout của Nginx (120s).

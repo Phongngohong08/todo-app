@@ -24,6 +24,8 @@ type MemoryRepository interface {
 	// Delete xóa trí nhớ id CHỈ KHI nó thuộc userID. Không có gì để xóa (id lạ hoặc của người khác) vẫn trả nil.
 	Delete(ctx context.Context, userID, id string) error
 	List(ctx context.Context, userID string) ([]*MemoryItem, error)
+	// DeleteAllByUser xóa mọi trí nhớ của một user (dùng khi xóa tài khoản).
+	DeleteAllByUser(ctx context.Context, userID string) error
 }
 
 type EmbeddingService interface {

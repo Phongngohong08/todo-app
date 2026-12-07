@@ -55,7 +55,7 @@ func (r *PostgresUserRepository) Create(ctx context.Context, user *domain.User) 
 	return tx.Commit()
 }
 
-const userColumns = `id, email, password_hash, name, token_version, created_at, updated_at, failed_login_attempts, locked_until`
+const userColumns = `id, email, password_hash, name, token_version, created_at, updated_at, failed_login_attempts, locked_until, deleted_at`
 
 func (r *PostgresUserRepository) GetByID(ctx context.Context, id string) (*domain.User, error) {
 	query := `SELECT ` + userColumns + ` FROM users WHERE id = $1`
@@ -69,9 +69,9 @@ func (r *PostgresUserRepository) GetByEmail(ctx context.Context, email string) (
 
 func (r *PostgresUserRepository) scanUser(row *sql.Row) (*domain.User, error) {
 	var user domain.User
-	var lockedUntil sql.NullTime
+	var lockedUntil, deletedAt sql.NullTime
 	err := row.Scan(&user.ID, &user.Email, &user.PasswordHash, &user.Name, &user.TokenVersion,
-		&user.CreatedAt, &user.UpdatedAt, &user.FailedLoginAttempts, &lockedUntil)
+		&user.CreatedAt, &user.UpdatedAt, &user.FailedLoginAttempts, &lockedUntil, &deletedAt)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil
@@ -80,6 +80,9 @@ func (r *PostgresUserRepository) scanUser(row *sql.Row) (*domain.User, error) {
 	}
 	if lockedUntil.Valid {
 		user.LockedUntil = &lockedUntil.Time
+	}
+	if deletedAt.Valid {
+		user.DeletedAt = &deletedAt.Time
 	}
 	return &user, nil
 }
@@ -124,10 +127,15 @@ func (r *PostgresUserRepository) UpdatePasswordAndIncrementVersion(ctx context.C
 }
 
 func (r *PostgresUserRepository) ListActiveUserIDs(ctx context.Context, since time.Time) ([]string, error) {
+	// Tài khoản đang chờ xóa không được job ngầm xử lý nữa (không gửi dữ liệu của họ sang AI).
 	query := `
-		SELECT user_id FROM task_logs WHERE created_at >= $1
-		UNION
-		SELECT user_id FROM chat_messages WHERE created_at >= $1
+		SELECT active.user_id FROM (
+			SELECT user_id FROM task_logs WHERE created_at >= $1
+			UNION
+			SELECT user_id FROM chat_messages WHERE created_at >= $1
+		) AS active
+		JOIN users u ON u.id = active.user_id
+		WHERE u.deleted_at IS NULL
 	`
 	rows, err := r.db.QueryContext(ctx, query, since)
 	if err != nil {
@@ -144,6 +152,39 @@ func (r *PostgresUserRepository) ListActiveUserIDs(ctx context.Context, since ti
 		ids = append(ids, id)
 	}
 	return ids, rows.Err()
+}
+
+func (r *PostgresUserRepository) MarkDeleted(ctx context.Context, userID string) error {
+	query := `
+		UPDATE users SET deleted_at = NOW(), token_version = token_version + 1, updated_at = NOW()
+		WHERE id = $1 AND deleted_at IS NULL
+	`
+	_, err := r.db.ExecContext(ctx, query, userID)
+	return err
+}
+
+func (r *PostgresUserRepository) ListDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error) {
+	rows, err := r.db.QueryContext(ctx, `SELECT id FROM users WHERE deleted_at IS NOT NULL AND deleted_at < $1`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+func (r *PostgresUserRepository) HardDelete(ctx context.Context, userID string) error {
+	// Điều kiện deleted_at IS NOT NULL là chốt an toàn: lệnh này không bao giờ xóa tài khoản đang hoạt động.
+	_, err := r.db.ExecContext(ctx, `DELETE FROM users WHERE id = $1 AND deleted_at IS NOT NULL`, userID)
+	return err
 }
 
 func (r *PostgresUserRepository) IncrementTokenVersion(ctx context.Context, userID string) error {

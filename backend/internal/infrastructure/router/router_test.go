@@ -79,6 +79,19 @@ func (m *memUserRepo) RegisterFailedLogin(ctx context.Context, id string, maxAtt
 	u.FailedLoginAttempts++
 	return false, nil
 }
+func (m *memUserRepo) MarkDeleted(ctx context.Context, id string) error {
+	now := time.Now()
+	m.users[id].DeletedAt = &now
+	m.users[id].TokenVersion++
+	return nil
+}
+func (m *memUserRepo) ListDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error) {
+	return nil, nil
+}
+func (m *memUserRepo) HardDelete(ctx context.Context, id string) error {
+	delete(m.users, id)
+	return nil
+}
 func (m *memUserRepo) ResetFailedLogins(ctx context.Context, id string) error {
 	m.users[id].FailedLoginAttempts = 0
 	m.users[id].LockedUntil = nil

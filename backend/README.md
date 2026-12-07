@@ -86,6 +86,7 @@ Hệ thống dùng mô hình **access token + refresh token** (JWT HS256, không
 | `POST` | `/api/v1/auth/refresh` | Gửi `{ "refresh_token": "..." }`, nhận về cặp `token` + `refresh_token` mới (sliding expiration) |
 | `POST` | `/api/v1/auth/logout` | Gửi `{ "refresh_token": "...", "all_devices": false }`: mặc định chỉ thu hồi refresh token **của thiết bị này** (theo `jti`); `all_devices: true` thu hồi **mọi** refresh token của tài khoản. Luôn trả `204` |
 | `PUT` | `/api/v1/account/password` | Cần đăng nhập. Gửi `{ "current_password": "...", "new_password": "..." }`; trả cặp token mới như `/auth/login`. Mọi phiên khác bị vô hiệu ở lần refresh kế tiếp. Sai mật khẩu hiện tại hoặc mật khẩu mới không đạt chính sách trả `400` (không phải `401`). Lần sai tính chung với bộ đếm khóa đăng nhập |
+| `DELETE` | `/api/v1/account` | Cần đăng nhập. Gửi `{ "password": "..." }`; trả `{ "purge_after": "<RFC3339>" }`. Chặn đăng nhập và thu hồi refresh token ngay, xóa hẳn dữ liệu sau 30 ngày. Sai mật khẩu trả `400` |
 
 Khi gặp `401` ở bất kỳ endpoint được bảo vệ nào, client nên tự động gọi `/auth/refresh` để lấy access token mới rồi phát lại request; nếu refresh token cũng hết hạn/không hợp lệ thì buộc người dùng đăng nhập lại. (Ứng dụng Android đã hiện thực luồng này tự động qua OkHttp `Authenticator`.)
 
@@ -98,7 +99,7 @@ Khi gặp `401` ở bất kỳ endpoint được bảo vệ nào, client nên t�
 | `/auth/login` (theo IP) | 5 lần liền, sau đó 5 lần/phút |
 | `/auth/register` (theo IP) | 3 lần liền, sau đó 1 lần/phút |
 | `/auth/refresh`, `/auth/logout` (theo IP) | 10 lần liền, sau đó 30 lần/phút |
-| `/account/password` (theo user) | 5 lần liền, sau đó 1 lần/phút |
+| `/account/password`, `DELETE /account` (theo user, đếm chung) | 5 lần liền, sau đó 1 lần/phút |
 | Mọi API đã đăng nhập (theo user) | 60 request liền, sau đó 5 request/giây |
 | AI: chat, parse-task, lập lịch, phân tích trí nhớ (theo user) | `AI_RATE_PER_MINUTE` lượt/phút và `AI_DAILY_LIMIT_PER_USER` lượt/ngày (reset 0h theo `APP_TIMEZONE`) |
 | `/ai/memories/trigger-extraction` (theo user) | Thêm: 2 lần liền, sau đó 1 lần/20 phút |

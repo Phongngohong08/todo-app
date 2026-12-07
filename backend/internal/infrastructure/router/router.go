@@ -147,6 +147,7 @@ func (rm *RouteManager) SetupRouter() (*gin.Engine, error) {
 		{
 			// Tài khoản. KHÔNG đặt dưới /auth/: NetworkClient bỏ qua tự refresh token cho mọi đường dẫn chứa /auth/.
 			protected.PUT("/account/password", RateLimitMiddleware(rm.passwordLimiter, byUserID), rm.handleChangePassword)
+			protected.DELETE("/account", RateLimitMiddleware(rm.passwordLimiter, byUserID), rm.handleDeleteAccount)
 
 			// User Preferences
 			protected.GET("/preferences", rm.handleGetPreferences)
@@ -249,6 +250,28 @@ func (rm *RouteManager) handleLogin(c *gin.Context) {
 
 	slog.Info("auth.login.success", "user_id", res.User.ID, "ip", c.ClientIP())
 	c.JSON(http.StatusOK, res)
+}
+
+// handleDeleteAccount đánh dấu xóa tài khoản của người đang đăng nhập (cần nhập lại mật khẩu).
+func (rm *RouteManager) handleDeleteAccount(c *gin.Context) {
+	var input auth.DeleteAccountInput
+	if !bindJSON(c, &input) {
+		return
+	}
+
+	userID := c.GetString("userID")
+	purgeAfter, err := rm.authUC.DeleteAccount(c.Request.Context(), userID, input.Password)
+	if err != nil {
+		var validation *domain.ValidationError
+		if errors.As(err, &validation) {
+			slog.Warn("auth.account.delete_rejected", "user_id", userID, "ip", c.ClientIP())
+		}
+		respondError(c, err)
+		return
+	}
+
+	slog.Info("auth.account.delete_requested", "user_id", userID, "ip", c.ClientIP())
+	c.JSON(http.StatusOK, gin.H{"purge_after": purgeAfter.UTC().Format(time.RFC3339)})
 }
 
 // handleChangePassword đổi mật khẩu của người đang đăng nhập và trả cặp token mới cho thiết bị này.

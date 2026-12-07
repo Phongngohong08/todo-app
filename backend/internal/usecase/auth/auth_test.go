@@ -168,6 +168,21 @@ func (m *mockUserRepo) IsRefreshTokenRevoked(ctx context.Context, jti string) (b
 }
 func (m *mockUserRepo) PurgeExpiredRevocations(ctx context.Context, now time.Time) error { return nil }
 
+func (m *mockUserRepo) MarkDeleted(ctx context.Context, userID string) error {
+	u := m.byID[userID]
+	now := time.Now()
+	u.DeletedAt = &now
+	u.TokenVersion++
+	return nil
+}
+func (m *mockUserRepo) ListDeletedBefore(ctx context.Context, cutoff time.Time) ([]string, error) {
+	return nil, nil
+}
+func (m *mockUserRepo) HardDelete(ctx context.Context, userID string) error {
+	delete(m.byID, userID)
+	return nil
+}
+
 // Ba hàm dưới mô phỏng đúng ngữ nghĩa câu lệnh SQL trong user_repository.go.
 func (m *mockUserRepo) RegisterFailedLogin(ctx context.Context, userID string, maxAttempts int, lockFor time.Duration) (bool, error) {
 	u := m.byID[userID]

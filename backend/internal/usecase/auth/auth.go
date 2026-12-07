@@ -23,6 +23,9 @@ const (
 	// Khóa tài khoản: 5 lần sai liên tiếp → từ chối đăng nhập 15 phút (mục 1).
 	maxFailedLogins = 5
 	lockDuration    = 15 * time.Minute
+
+	// AccountRetention: tài khoản đã yêu cầu xóa được giữ bấy lâu rồi mới xóa hẳn (mục 11).
+	AccountRetention = 30 * 24 * time.Hour
 )
 
 type AuthUseCase struct {
@@ -58,6 +61,10 @@ type RegisterInput struct {
 type LoginInput struct {
 	Email    string `json:"email" binding:"required,email,max=255"`
 	Password string `json:"password" binding:"required"`
+}
+
+type DeleteAccountInput struct {
+	Password string `json:"password" binding:"required,max=128"`
 }
 
 type ChangePasswordInput struct {
@@ -117,7 +124,8 @@ func (u *AuthUseCase) Login(ctx context.Context, input LoginInput) (*AuthRespons
 	if err != nil {
 		return nil, err
 	}
-	if user == nil {
+	// Tài khoản đang chờ xóa được trả lỗi y như không tồn tại.
+	if user == nil || user.DeletedAt != nil {
 		return nil, domain.ErrInvalidCredentials
 	}
 	// Đang bị khóa: từ chối kể cả khi mật khẩu đúng. Cùng thông báo với sai email/mật khẩu để không lộ trạng thái.
@@ -156,27 +164,50 @@ func (u *AuthUseCase) recordFailedLogin(ctx context.Context, userID string) erro
 	return nil
 }
 
-// ChangePassword đổi mật khẩu cho người đang đăng nhập: bắt buộc nhập đúng mật khẩu hiện tại, vô hiệu hóa mọi
-// phiên khác (tăng token_version) và trả cặp token mới cho thiết bị đang dùng.
-// Sai mật khẩu hiện tại trả lỗi 400 (không phải 401) để app không hiểu nhầm là hết phiên. Lần sai được đếm
-// chung với đăng nhập, nên kẻ có access token bị đánh cắp cũng không thử mật khẩu cũ vô hạn được.
-func (u *AuthUseCase) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) (*AuthResponse, error) {
+// confirmPassword xác nhận lại mật khẩu của người đang đăng nhập trước một thao tác nhạy cảm.
+// Sai trả lỗi 400 (không phải 401) để app không hiểu nhầm là hết phiên. Lần sai được đếm chung với đăng nhập,
+// nên kẻ có access token bị đánh cắp không thử mật khẩu vô hạn được.
+func (u *AuthUseCase) confirmPassword(ctx context.Context, userID, password, wrongMessage string) (*domain.User, error) {
 	user, err := u.userRepo.GetByID(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
-	if user == nil {
+	if user == nil || user.DeletedAt != nil {
 		return nil, domain.ErrInvalidToken
 	}
-	wrongCurrent := domain.NewValidationError("Mật khẩu hiện tại không đúng")
+	wrong := domain.NewValidationError(wrongMessage)
 	if isLocked(user) {
-		return nil, wrongCurrent
+		return nil, wrong
 	}
-	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(currentPassword)) != nil {
+	if bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(password)) != nil {
 		if err := u.recordFailedLogin(ctx, user.ID); err != nil {
 			return nil, err
 		}
-		return nil, wrongCurrent
+		return nil, wrong
+	}
+	return user, nil
+}
+
+// DeleteAccount đánh dấu xóa tài khoản sau khi xác nhận mật khẩu: chặn đăng nhập và thu hồi mọi refresh token
+// ngay; dữ liệu bị xóa hẳn sau AccountRetention (xem usecase/account). Trả về thời điểm sẽ xóa hẳn.
+// Access token đã phát vẫn dùng được tới khi hết ACCESS_TOKEN_TTL.
+func (u *AuthUseCase) DeleteAccount(ctx context.Context, userID, password string) (time.Time, error) {
+	user, err := u.confirmPassword(ctx, userID, password, "Mật khẩu không đúng")
+	if err != nil {
+		return time.Time{}, err
+	}
+	if err := u.userRepo.MarkDeleted(ctx, user.ID); err != nil {
+		return time.Time{}, err
+	}
+	return time.Now().Add(AccountRetention), nil
+}
+
+// ChangePassword đổi mật khẩu cho người đang đăng nhập: bắt buộc nhập đúng mật khẩu hiện tại, vô hiệu hóa mọi
+// phiên khác (tăng token_version) và trả cặp token mới cho thiết bị đang dùng.
+func (u *AuthUseCase) ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) (*AuthResponse, error) {
+	user, err := u.confirmPassword(ctx, userID, currentPassword, "Mật khẩu hiện tại không đúng")
+	if err != nil {
+		return nil, err
 	}
 	if err := validatePassword(newPassword); err != nil {
 		return nil, err
@@ -247,7 +278,7 @@ func (u *AuthUseCase) userFromRefreshToken(ctx context.Context, refreshToken str
 	if err != nil {
 		return nil, nil, err
 	}
-	if user == nil {
+	if user == nil || user.DeletedAt != nil {
 		return nil, nil, domain.ErrInvalidToken
 	}
 	// Token phát trước lần "đăng xuất mọi thiết bị" gần nhất → đã bị thu hồi.

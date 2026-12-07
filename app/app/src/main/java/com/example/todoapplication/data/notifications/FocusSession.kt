@@ -12,6 +12,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.todoapplication.R
 import com.example.todoapplication.ui.navigation.AppIntents
+import com.example.todoapplication.ui.screens.AppLock
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -121,19 +122,21 @@ class FocusWorker(context: Context, params: WorkerParameters) : CoroutineWorker(
         if (!Notifications.canPost(ctx)) return Result.success()
 
         val isFocus = s.phase == FocusSession.Phase.FOCUS
+        val hidden = AppLock.hidesContent()
+        val title = if (hidden) "Việc đang tập trung" else s.title
         val builder = NotificationCompat.Builder(ctx, Notifications.CHANNEL_FOCUS)
             .setSmallIcon(R.drawable.ic_stat_task)
             .setContentTitle(if (isFocus) "Hết ${FocusSession.FOCUS_MINUTES} phút tập trung 🍅" else "Hết giờ nghỉ")
             .setContentText(
-                if (isFocus) "\"${s.title}\" — nghỉ ${FocusSession.BREAK_MINUTES} phút rồi làm tiếp nhé"
-                else "Sẵn sàng cho phiên tiếp theo: \"${s.title}\""
+                if (isFocus) "\"$title\" — nghỉ ${FocusSession.BREAK_MINUTES} phút rồi làm tiếp nhé"
+                else "Sẵn sàng cho phiên tiếp theo: \"$title\""
             )
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(Notifications.openApp(ctx, Notifications.ID_FOCUS, AppIntents.OPEN_FOCUS))
 
         // Xong việc luôn từ thông báo
-        if (isFocus && s.taskId != null) {
+        if (isFocus && s.taskId != null && !hidden) {
             val complete = Intent(ctx, NotificationActionReceiver::class.java).apply {
                 action = NotificationActionReceiver.ACTION_COMPLETE
                 putExtra(NotificationActionReceiver.EXTRA_TASK_ID, s.taskId)

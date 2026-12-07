@@ -87,6 +87,14 @@ dependencies {
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
     ksp(libs.androidx.room.compiler)
+    // Mã hóa database cục bộ
+    implementation(libs.sqlcipher.android)
+    // Dò thiết bị root, chỉ để cảnh báo
+    implementation(libs.rootbeer)
+    // Khóa ứng dụng bằng sinh trắc học. BiometricPrompt cần FragmentActivity; khai báo rõ fragment bản mới vì bản
+    // biometric kéo theo quá cũ, làm hỏng việc xin quyền (ActivityResult) trong FragmentActivity.
+    implementation(libs.androidx.biometric)
+    implementation(libs.androidx.fragment)
 
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

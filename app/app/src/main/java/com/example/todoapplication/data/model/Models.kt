@@ -107,6 +107,13 @@ data class LoginInput(
     val password: String
 )
 
+data class DeleteAccountInput(val password: String)
+
+data class DeleteAccountResponse(
+    /** Thời điểm server xóa hẳn dữ liệu (RFC3339). */
+    @SerializedName("purge_after") val purgeAfter: String
+)
+
 data class ChangePasswordInput(
     @SerializedName("current_password") val currentPassword: String,
     @SerializedName("new_password") val newPassword: String

@@ -1,5 +1,6 @@
 package com.example.todoapplication.ui.viewmodel
 
+import androidx.core.app.NotificationManagerCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
@@ -16,6 +17,7 @@ import com.example.todoapplication.data.sync.SyncController
 import com.example.todoapplication.di.ServiceLocator
 import com.example.todoapplication.domain.PasswordPolicy
 import com.example.todoapplication.ui.utils.WEEKDAY_SHORT
+import com.example.todoapplication.widget.TasksWidgetProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,7 +34,7 @@ import kotlinx.coroutines.withTimeoutOrNull
  * [TẦNG VIEWMODEL] Màn Cài đặt:
  *  - Nhịp sinh hoạt + mục tiêu ngày + ngày nghỉ (lưu server, theo tài khoản).
  *  - Thông báo: tóm tắt buổi sáng, tổng kết tuần, giờ nhắc việc "cả ngày" (lưu trên máy, áp dụng ngay).
- *  - Tài khoản: đổi mật khẩu, đăng xuất máy này / mọi thiết bị.
+ *  - Tài khoản: đổi mật khẩu, đăng xuất máy này / mọi thiết bị, xóa tài khoản.
  */
 
 data class SettingsUiState(
@@ -60,7 +62,9 @@ class SettingsViewModel(
     private val sync: SyncController,
     private val authRepository: AuthRepository,
     /** Hẹn lại thông báo định kỳ sau khi đổi cài đặt (DigestScheduler cần Context — test truyền lambda rỗng). */
-    private val rescheduleNotifications: () -> Unit
+    private val rescheduleNotifications: () -> Unit,
+    /** Dọn thông báo đang hiện và vẽ lại widget khi bật/tắt khóa ứng dụng (cần Context). */
+    private val applyLockToOutsideViews: (Boolean) -> Unit = {}
 ) : ViewModel() {
     private val _uiState = MutableStateFlow(
         SettingsUiState(
@@ -82,6 +86,13 @@ class SettingsViewModel(
     val digestTime: StateFlow<String> = localPrefs.digestTime
     val weeklyReviewEnabled: StateFlow<Boolean> = localPrefs.weeklyReviewEnabled
     val allDayReminderTime: StateFlow<String> = localPrefs.allDayReminderTime
+    val appLockEnabled: StateFlow<Boolean> = localPrefs.appLockEnabled
+
+    /** Chỉ gọi SAU khi người dùng đã xác thực thành công (xem SettingsScreen). */
+    fun setAppLockEnabled(enabled: Boolean) {
+        localPrefs.setAppLockEnabled(enabled)
+        applyLockToOutsideViews(enabled)
+    }
 
     fun addCategory(name: String) {
         viewModelScope.launch { categoryRepository.add(name) }
@@ -174,18 +185,26 @@ class SettingsViewModel(
         }
         viewModelScope.launch {
             val error = authRepository.changePassword(currentPassword, newPassword).exceptionOrNull()
-            onDone(
-                when {
-                    error == null -> null
-                    error is ApiException && error.code == 429 -> "Bạn thử quá nhiều lần. Vui lòng thử lại sau ít phút."
-                    // Server soạn thông báo cho các lỗi dữ liệu: sai mật khẩu hiện tại, mật khẩu mới quá yếu...
-                    error is ApiException && error.code == 400 ->
-                        error.validationMessage ?: "Không đổi được mật khẩu. Kiểm tra lại thông tin."
-                    error is ApiException -> "Không đổi được mật khẩu. Vui lòng thử lại sau."
-                    else -> "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
-                }
-            )
+            onDone(error?.let { accountErrorMessage(it, "Không đổi được mật khẩu.") })
         }
+    }
+
+    // ── Xóa tài khoản ──
+    /** Gọi [onDone] với thông báo lỗi, hoặc null khi server đã nhận yêu cầu (app chuyển về màn đăng nhập). */
+    fun deleteAccount(password: String, onDone: (errorMessage: String?) -> Unit) {
+        viewModelScope.launch {
+            val error = authRepository.deleteAccount(password).exceptionOrNull()
+            onDone(error?.let { accountErrorMessage(it, "Không xóa được tài khoản.") })
+            if (error == null) _events.emit(SettingsEvent.LoggedOut)
+        }
+    }
+
+    private fun accountErrorMessage(error: Throwable, action: String): String = when {
+        error is ApiException && error.code == 429 -> "Bạn thử quá nhiều lần. Vui lòng thử lại sau ít phút."
+        // Server soạn thông báo cho các lỗi dữ liệu: sai mật khẩu, mật khẩu mới quá yếu...
+        error is ApiException && error.code == 400 -> error.validationMessage ?: "$action Kiểm tra lại thông tin."
+        error is ApiException -> "$action Vui lòng thử lại sau."
+        else -> "Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại."
     }
 
     // ── Đăng xuất ──
@@ -222,7 +241,12 @@ class SettingsViewModel(
                     ServiceLocator.taskRepository,
                     ServiceLocator.syncController,
                     ServiceLocator.authRepository,
-                    rescheduleNotifications = { DigestScheduler.scheduleAll(ServiceLocator.context) }
+                    rescheduleNotifications = { DigestScheduler.scheduleAll(ServiceLocator.context) },
+                    applyLockToOutsideViews = { enabled ->
+                        // Thông báo đang hiện có thể chứa tên việc và nút "Hoàn thành"
+                        if (enabled) NotificationManagerCompat.from(ServiceLocator.context).cancelAll()
+                        TasksWidgetProvider.redraw(ServiceLocator.context)
+                    }
                 )
             }
         }

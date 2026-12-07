@@ -47,6 +47,13 @@
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
 
+# ── SQLCipher ────────────────────────────────────────────────────────────────
+# Mã native gọi ngược vào các class Java theo tên.
+-keep class net.zetetic.database.** { *; }
+
+# ── RootBeer ─────────────────────────────────────────────────────────────────
+-keep class com.scottyab.rootbeer.** { *; }
+
 # ── Tink (dùng bởi androidx.security EncryptedSharedPreferences) ────────────
 # error-prone / checker-framework annotations chỉ dùng lúc biên dịch, không có ở runtime.
 -dontwarn com.google.errorprone.annotations.**

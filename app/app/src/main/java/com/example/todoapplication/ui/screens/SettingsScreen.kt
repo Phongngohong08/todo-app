@@ -28,6 +28,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
@@ -74,6 +75,8 @@ fun SettingsScreen(
     val askNotificationPermission = rememberNotificationPermissionRequest()
     var confirmLogout by remember { mutableStateOf<SettingsEvent.ConfirmLogout?>(null) }
     var showChangePassword by remember { mutableStateOf(false) }
+    var showDeleteAccount by remember { mutableStateOf(false) }
+    val appLockEnabled by settingsViewModel.appLockEnabled.collectAsStateWithLifecycle()
 
     LaunchedEffect(Unit) { settingsViewModel.load() }
     LaunchedEffect(Unit) {
@@ -99,6 +102,13 @@ fun SettingsScreen(
                     done(error)
                 }
             }
+        )
+    }
+
+    if (showDeleteAccount) {
+        DeleteAccountDialog(
+            onDismiss = { showDeleteAccount = false },
+            onSubmit = { password, done -> settingsViewModel.deleteAccount(password, done) }
         )
     }
 
@@ -408,6 +418,29 @@ fun SettingsScreen(
 
                     // Tài khoản
                     SettingsSection(title = "👤 Tài khoản") {
+                        SwitchRow(
+                            title = "Khóa ứng dụng",
+                            subtitle = "Hỏi vân tay hoặc mã khóa máy khi mở. Ẩn tên việc ở thông báo, widget và chặn chụp màn hình.",
+                            checked = appLockEnabled,
+                            onChange = { enable ->
+                                val activity = context as? FragmentActivity ?: return@SwitchRow
+                                if (!AppLock.isDeviceSecure(context)) {
+                                    // Máy không có mã khóa: không bật được; nếu đang bật thì cho tắt luôn
+                                    if (enable) {
+                                        Toast.makeText(context, "Hãy đặt mã khóa màn hình cho điện thoại trước", Toast.LENGTH_LONG).show()
+                                    } else settingsViewModel.setAppLockEnabled(false)
+                                    return@SwitchRow
+                                }
+                                // Bật hay tắt đều phải xác thực: người cầm máy đang mở app không tự tắt khóa được
+                                AppLock.authenticate(
+                                    activity,
+                                    if (enable) "Xác thực để bật khóa ứng dụng" else "Xác thực để tắt khóa ứng dụng",
+                                    onSuccess = { settingsViewModel.setAppLockEnabled(enable) },
+                                    onError = { message -> message?.let { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
+                                )
+                            }
+                        )
+                        Spacer(Modifier.height(10.dp))
                         OutlinedButton(
                             onClick = { showChangePassword = true },
                             modifier = Modifier.fillMaxWidth()
@@ -427,6 +460,11 @@ fun SettingsScreen(
                             fontSize = 11.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                        Spacer(Modifier.height(10.dp))
+                        TextButton(
+                            onClick = { showDeleteAccount = true },
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Xóa tài khoản", color = PriorityHighColor) }
                     }
 
                     // About / FAQ section
@@ -535,6 +573,61 @@ private fun ChangePasswordDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss, enabled = !saving) { Text("Hủy", color = MaterialTheme.colorScheme.primary) }
+        },
+        containerColor = MaterialTheme.colorScheme.surface
+    )
+}
+
+/** Hộp thoại xóa tài khoản: nói rõ hậu quả và bắt nhập lại mật khẩu. */
+@Composable
+private fun DeleteAccountDialog(
+    onDismiss: () -> Unit,
+    onSubmit: (password: String, done: (String?) -> Unit) -> Unit
+) {
+    var password by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var deleting by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = { if (!deleting) onDismiss() },
+        title = { Text("Xóa tài khoản?", color = MaterialTheme.colorScheme.onSurface) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Bạn sẽ bị đăng xuất ở mọi thiết bị và không đăng nhập lại được. Công việc, chat và trí nhớ AI " +
+                        "bị xóa hẳn sau 30 ngày. Thay đổi chưa đồng bộ trên máy này bị bỏ.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 13.sp
+                )
+                AppTextField(
+                    value = password,
+                    onValueChange = { password = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = "Nhập mật khẩu để xác nhận",
+                    keyboardType = KeyboardType.Password,
+                    visualTransformation = PasswordVisualTransformation(),
+                    enabled = !deleting
+                )
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = !deleting && password.isNotEmpty(),
+                onClick = {
+                    deleting = true
+                    onSubmit(password) { message ->
+                        deleting = false
+                        if (message == null) onDismiss() else error = message
+                    }
+                }
+            ) {
+                if (deleting) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Text("Xóa vĩnh viễn", color = PriorityHighColor)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !deleting) { Text("Giữ lại", color = MaterialTheme.colorScheme.primary) }
         },
         containerColor = MaterialTheme.colorScheme.surface
     )

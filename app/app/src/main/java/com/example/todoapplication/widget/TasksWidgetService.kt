@@ -1,5 +1,6 @@
 package com.example.todoapplication.widget
 
+import com.example.todoapplication.ui.screens.AppLock
 import android.content.Context
 import android.content.Intent
 import android.widget.RemoteViews
@@ -31,7 +32,9 @@ class TasksRemoteViewsFactory(private val context: Context) : RemoteViewsService
     override fun onDataSetChanged() {
         // onDataSetChanged chạy trên luồng nền của widget nên được phép chặn chờ truy vấn
         today = LocalDate.now()
-        items = runBlocking { AppDatabase.get(context).taskDao().getForWidget(today.toString(), limit = 50) }
+        // Đang bật khóa ứng dụng: widget không liệt kê việc nào (xem màn hình chính không cần xác thực)
+        items = if (AppLock.hidesContent()) emptyList()
+        else runBlocking { AppDatabase.get(context).taskDao().getForWidget(today.toString(), limit = 50) }
     }
 
     override fun onDestroy() { items = emptyList() }

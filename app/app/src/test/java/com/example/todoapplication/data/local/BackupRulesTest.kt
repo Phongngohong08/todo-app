@@ -1,6 +1,7 @@
 package com.example.todoapplication.data.local
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
 import java.io.File
@@ -39,5 +40,28 @@ class BackupRulesTest {
     @Test
     fun `database is excluded from device to device transfer`() {
         assertEquals(databaseFiles, excludedDatabases("data_extraction_rules.xml", "device-transfer"))
+    }
+
+    private fun excludedPrefs(file: String, section: String): Set<String> {
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(File("src/main/res/xml/$file"))
+        val excludes = (doc.getElementsByTagName(section).item(0) as Element).getElementsByTagName("exclude")
+        return (0 until excludes.length)
+            .map { excludes.item(it) as Element }
+            .filter { it.getAttribute("domain") == "sharedpref" }
+            .map { it.getAttribute("path") }
+            .toSet()
+    }
+
+    // Khóa database đã bọc chỉ dùng được trên đúng máy này: sao lưu nó vừa vô ích vừa thừa
+    @Test
+    fun `database key file is excluded from every backup path`() {
+        val keyFile = "${DatabaseKeyStore.PREFS_NAME}.xml"
+        listOf(
+            "backup_rules.xml" to "full-backup-content",
+            "data_extraction_rules.xml" to "cloud-backup",
+            "data_extraction_rules.xml" to "device-transfer"
+        ).forEach { (file, section) ->
+            assertTrue("$file/$section", keyFile in excludedPrefs(file, section))
+        }
     }
 }

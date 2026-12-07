@@ -3,4 +3,24 @@
     <!-- Bản release: KHÔNG cho phép HTTP (cleartext), chỉ HTTPS.
          Ngoại lệ cho backend local khi phát triển nằm ở src/debug/res/xml/network_security_config.xml -->
     <base-config cleartextTrafficPermitted="false" />
+
+    <!--
+      Ghim chứng chỉ (mục 16 trong docs/DE-XUAT-BAO-MAT.md): CHƯA BẬT.
+      Chỉ bỏ chú thích khối bên dưới khi server production chạy và `bash app/tools/kiem-tra-pin.sh` báo ĐẠT:
+      ghim sai làm app đã phát hành mất kết nối cho tới khi cập nhật.
+
+      Ghim khóa công khai (SPKI) của các root Let's Encrypt, không ghim chứng chỉ của server (đổi định kỳ):
+      ISRG Root X1, ISRG Root X2, và hai root mới Root YR, Root YE. Sau ngày expiration, Android bỏ qua pin
+      (app vẫn kết nối, chỉ mất lớp ghim), nên phải gia hạn ở bản phát hành trước ngày đó.
+
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="false">todo.phongngohong.online</domain>
+        <pin-set expiration="2027-12-01">
+            <pin digest="SHA-256">C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M=</pin>
+            <pin digest="SHA-256">diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI=</pin>
+            <pin digest="SHA-256">fk6IOKit1ild5647BH06ujSIq5XbCgqlbYl6ANhhi88=</pin>
+            <pin digest="SHA-256">sCkq5UWXjg+7mKu9lMhhYF5bGLsy7VI/UNW3tccdR7w=</pin>
+        </pin-set>
+    </domain-config>
+    -->
 </network-security-config>

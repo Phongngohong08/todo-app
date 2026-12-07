@@ -9,12 +9,14 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="todo_app_prefs.xml"/>
+        <exclude domain="sharedpref" path="todo_db_key.xml"/>
         <exclude domain="database" path="todo_local.db"/>
         <exclude domain="database" path="todo_local.db-wal"/>
         <exclude domain="database" path="todo_local.db-shm"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="todo_app_prefs.xml"/>
+        <exclude domain="sharedpref" path="todo_db_key.xml"/>
         <exclude domain="database" path="todo_local.db"/>
         <exclude domain="database" path="todo_local.db-wal"/>
         <exclude domain="database" path="todo_local.db-shm"/>

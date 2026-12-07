@@ -1,6 +1,7 @@
 package com.example.todoapplication.ui.viewmodel
 
 import com.example.todoapplication.data.model.AuthResponse
+import com.example.todoapplication.data.model.DeleteAccountResponse
 import com.example.todoapplication.data.model.User
 import com.example.todoapplication.data.repository.ApiException
 import com.example.todoapplication.data.repository.AuthRepository
@@ -52,6 +53,7 @@ class SettingsViewModelTest {
         whenever(prefs.digestTime).thenReturn(MutableStateFlow("07:30"))
         whenever(prefs.weeklyReviewEnabled).thenReturn(MutableStateFlow(true))
         whenever(prefs.allDayReminderTime).thenReturn(MutableStateFlow("08:00"))
+        whenever(prefs.appLockEnabled).thenReturn(MutableStateFlow(false))
     }
 
     @After
@@ -163,6 +165,39 @@ class SettingsViewModelTest {
             ),
             results
         )
+    }
+
+    // ── Xóa tài khoản ──
+
+    @Test
+    fun `deleting the account sends the user back to login`() = runTest(dispatcher) {
+        whenever(auth.deleteAccount("my-password"))
+            .thenReturn(Result.success(DeleteAccountResponse("2027-01-06T00:00:00Z")))
+        val vm = viewModel()
+        val events = mutableListOf<SettingsEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+        var result: String? = "chưa gọi onDone"
+
+        vm.deleteAccount("my-password") { result = it }
+        advanceUntilIdle()
+
+        assertEquals(null, result)
+        assertEquals(SettingsEvent.LoggedOut, events.single())
+    }
+
+    @Test
+    fun `a rejected deletion keeps the user signed in and shows the server message`() = runTest(dispatcher) {
+        whenever(auth.deleteAccount("wrong")).thenReturn(Result.failure(ApiException(400, "Mật khẩu không đúng")))
+        val vm = viewModel()
+        val events = mutableListOf<SettingsEvent>()
+        backgroundScope.launch { vm.events.collect { events += it } }
+        var result: String? = null
+
+        vm.deleteAccount("wrong") { result = it }
+        advanceUntilIdle()
+
+        assertEquals("Mật khẩu không đúng", result)
+        assertEquals(emptyList<SettingsEvent>(), events)
     }
 
     private val authResponse = AuthResponse(

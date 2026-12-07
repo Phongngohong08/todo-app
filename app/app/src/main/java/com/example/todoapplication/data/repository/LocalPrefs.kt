@@ -39,6 +39,15 @@ class LocalPrefs(context: Context) {
     /** Giờ nhắc ("HH:mm") cho việc chỉ có ngày — nhắc buổi sáng của ngày đến hạn. */
     val allDayReminderTime: StateFlow<String> = _allDayReminderTime.asStateFlow()
 
+    private val _appLockEnabled = MutableStateFlow(prefs.getBoolean(KEY_APP_LOCK, false))
+    /** Khóa ứng dụng bằng sinh trắc học/mã máy. Cài đặt của thiết bị: giữ nguyên khi đăng xuất. */
+    val appLockEnabled: StateFlow<Boolean> = _appLockEnabled.asStateFlow()
+
+    fun setAppLockEnabled(value: Boolean) {
+        _appLockEnabled.value = value
+        prefs.edit().putBoolean(KEY_APP_LOCK, value).apply()
+    }
+
     var notificationPermissionAsked: Boolean
         get() = prefs.getBoolean(KEY_NOTIF_ASKED, false)
         set(value) = prefs.edit().putBoolean(KEY_NOTIF_ASKED, value).apply()
@@ -90,6 +99,7 @@ class LocalPrefs(context: Context) {
         private const val KEY_WEEKLY_REVIEW = "weekly_review_enabled"
         private const val KEY_ALL_DAY_REMINDER = "all_day_reminder_time"
         private const val KEY_NOTIF_ASKED = "notification_permission_asked"
+        private const val KEY_APP_LOCK = "app_lock"
 
         const val DEFAULT_DAILY_GOAL = 3
         const val MAX_DAILY_GOAL = 50

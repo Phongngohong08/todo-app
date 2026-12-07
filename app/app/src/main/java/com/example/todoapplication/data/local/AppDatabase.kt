@@ -43,13 +43,18 @@ abstract class AppDatabase : RoomDatabase() {
 
         fun get(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
-                    // Chỉ các schema cũ (1-3, trước khi export schema) mới được xóa-tạo lại.
-                    .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
-                    .fallbackToDestructiveMigrationOnDowngrade(true)
-                    .build().also { INSTANCE = it }
+                INSTANCE ?: open(context.applicationContext, NAME).also { INSTANCE = it }
             }
         }
+
+        /** Mở database [name] đã mã hóa (tự chuyển đổi bản cũ chưa mã hóa). Tách riêng để test dùng tên khác. */
+        internal fun open(context: Context, name: String, keys: DatabaseKeyStore = DatabaseKeyStore(context)): AppDatabase =
+            Room.databaseBuilder(context, AppDatabase::class.java, name)
+                .openHelperFactory(DatabaseEncryption.openHelperFactory(context, name, keys))
+                .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
+                // Chỉ các schema cũ (1-3, trước khi export schema) mới được xóa-tạo lại.
+                .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
+                .fallbackToDestructiveMigrationOnDowngrade(true)
+                .build()
     }
 }

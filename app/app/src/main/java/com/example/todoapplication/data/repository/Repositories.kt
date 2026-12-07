@@ -11,6 +11,8 @@ import com.example.todoapplication.data.model.ChangePasswordInput
 import com.example.todoapplication.data.model.ChatInput
 import com.example.todoapplication.data.model.ChatResponse
 import com.example.todoapplication.data.model.DailyPlan
+import com.example.todoapplication.data.model.DeleteAccountInput
+import com.example.todoapplication.data.model.DeleteAccountResponse
 import com.example.todoapplication.data.model.LoginInput
 import com.example.todoapplication.data.model.MemoryExtractionResult
 import com.example.todoapplication.data.model.MemoryItem
@@ -62,6 +64,19 @@ class AuthRepository(
 
     suspend fun register(name: String, email: String, password: String): Result<User> =
         safeApiCall { api.register(RegisterInput(email, password, name)) }
+
+    /**
+     * Xóa tài khoản. Chỉ khi server nhận yêu cầu mới xóa phiên và dữ liệu trên máy; thay đổi chưa đồng bộ
+     * bị bỏ (tài khoản đang bị xóa nên không cần gửi nữa).
+     */
+    suspend fun deleteAccount(password: String): Result<DeleteAccountResponse> {
+        val result = safeApiCall { api.deleteAccount(DeleteAccountInput(password)) }
+        if (result.isSuccess) {
+            sync.stop()
+            sessionManager.logout()
+        }
+        return result
+    }
 
     /** Đổi mật khẩu. Máy này nhận cặp token mới và vẫn đăng nhập; các máy khác bị buộc đăng nhập lại. */
     suspend fun changePassword(currentPassword: String, newPassword: String): Result<AuthResponse> {

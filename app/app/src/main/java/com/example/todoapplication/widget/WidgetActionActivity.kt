@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import com.example.todoapplication.di.ServiceLocator
 import com.example.todoapplication.ui.navigation.AppIntents
+import com.example.todoapplication.ui.screens.AppLock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,7 +24,10 @@ class WidgetActionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val taskId = intent.getStringExtra(EXTRA_TASK_ID)
-        when (intent.getStringExtra(EXTRA_ACTION)) {
+        var action = intent.getStringExtra(EXTRA_ACTION)
+        // Widget chưa kịp vẽ lại sau khi bật khóa: không hoàn thành việc khi chưa xác thực, mở app thay thế
+        if (action == ACTION_COMPLETE && AppLock.hidesContent()) action = ACTION_OPEN
+        when (action) {
             ACTION_COMPLETE -> if (taskId != null) {
                 val app = applicationContext
                 scope.launch {

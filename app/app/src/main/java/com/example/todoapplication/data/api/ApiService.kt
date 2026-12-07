@@ -34,6 +34,10 @@ interface ApiService {
     @PUT("account/password")
     suspend fun changePassword(@Body input: ChangePasswordInput): Response<AuthResponse>
 
+    // Xóa tài khoản (cần nhập lại mật khẩu). @DELETE của Retrofit không cho body nên phải dùng @HTTP.
+    @HTTP(method = "DELETE", path = "account", hasBody = true)
+    suspend fun deleteAccount(@Body input: DeleteAccountInput): Response<DeleteAccountResponse>
+
     // Preferences
     @GET("preferences")
     suspend fun getPreferences(): Response<UserPreferences>

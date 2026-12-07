@@ -199,6 +199,26 @@ Invoke-RestMethod -Uri "http://localhost:8080/api/v1/auth/login" -Method Post -C
 
 ---
 
+### 3.5 Nạp dữ liệu mẫu (chỉ máy phát triển)
+
+Script [backend/seed/dev_seed.sql](../backend/seed/dev_seed.sql) tạo ba tài khoản thử kèm công việc, lịch sử, chat và lịch trình hôm nay. Mật khẩu do bạn đặt khi chạy (8–72 ký tự).
+
+```powershell
+cd d:\Documents\Lap_trinh\todo-app\backend
+docker cp seed/dev_seed.sql prod-postgres:/tmp/dev_seed.sql
+docker exec prod-postgres psql -U postgres -d todo_db -v confirm_dev_seed=yes -v "seed_password=<mật khẩu>" -f /tmp/dev_seed.sql
+```
+
+| Tài khoản | Dùng để thử |
+|---|---|
+| `an@example.test` | Các tính năng thường ngày: quá hạn, hôm nay, việc lặp, bước con, thống kê |
+| `binh@example.test` | Phân quyền: không thấy dữ liệu của tài khoản khác |
+| `nhieu-viec@example.test` | 150 việc đang mở |
+
+Chạy lại sẽ xóa và tạo mới ba tài khoản này; tài khoản khác giữ nguyên. **Không chạy trên server thật.**
+
+---
+
 ## 4. Khởi chạy Ứng dụng Android (Kotlin + Jetpack Compose)
 
 ### 4.1 Cấu hình Android SDK (local.properties)

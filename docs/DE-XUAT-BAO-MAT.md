@@ -11,18 +11,18 @@
 
 | Mục | Đề xuất | Phạm vi | Ưu tiên | Độ khó | Hiện trạng |
 |---|---|---|---|---|---|
-| [14](#m14) | Khóa app bằng sinh trắc học | Android | 🔴 Cao | ⭐⭐ | Chưa làm |
-| [15](#m15) | Mã hóa database cục bộ | Android | 🟠 Trung bình | ⭐⭐⭐ | Chưa làm |
-| [8](#m8) | Mã hóa dữ liệu nhạy cảm trong DB server | Backend | 🟠 Trung bình | ⭐⭐⭐ | Chưa làm |
-| [11](#m11) | Xóa tài khoản | Backend + Android | 🟡 Thấp | ⭐⭐⭐ | Chưa làm |
-| [9](#m9) | Quản lý secret | Hạ tầng | 🟡 Thấp | ⭐⭐ | Dùng `.env` (đã gitignore) |
-| [16](#m16) | Certificate Pinning | Android | 🟡 Thấp | ⭐⭐ | Chưa làm |
-| [17](#m17) | Phát hiện thiết bị root | Android | 🟡 Thấp | ⭐ | Chưa làm |
-| [1](#m1) | Khóa tài khoản sau nhiều lần đăng nhập sai | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** (migration `000009` tự áp khi API khởi động) |
+| [8](#m8) | Mã hóa dữ liệu nhạy cảm trong DB server | Backend | 🟠 Trung bình | ⭐⭐⭐ | Lớp 1: có quy trình, **cần làm trên server**; lớp 2: chưa làm |
+| [9](#m9) | Quản lý secret | Hạ tầng | 🟡 Thấp | ⭐⭐ | Có quy trình, **cần làm trên server** |
+| [16](#m16) | Certificate Pinning | Android | 🟡 Thấp | ⭐⭐ | Đã chuẩn bị, **chưa bật** (chưa xác minh được server) |
+| [1](#m1) | Khóa tài khoản sau nhiều lần đăng nhập sai | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** (migration `000012` tự áp khi API khởi động) |
 | [3](#m3) | Structured Logging và Audit Trail | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** |
 | [4](#m4) | Đổi mật khẩu | Backend + Android | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy và phát hành app** |
 | [5](#m5) | Chính sách mật khẩu | Backend + Android | ✅ Đã làm | ⭐ | Xong code, **cần deploy và phát hành app** |
 | [12](#m12) | Quét lỗ hổng thư viện | CI | ✅ Đã làm | ⭐ | Đã vá thư viện Go; workflow chạy khi nhánh vào `main` |
+| [11](#m11) | Xóa tài khoản | Backend + Android | ✅ Đã làm | ⭐⭐⭐ | Xong code, **cần deploy và phát hành app** |
+| [14](#m14) | Khóa app bằng sinh trắc học | Android | ✅ Đã làm | ⭐⭐ | Xong code, **cần phát hành app** |
+| [15](#m15) | Mã hóa database cục bộ | Android | ✅ Đã làm | ⭐⭐⭐ | Xong code, **cần phát hành app** |
+| [17](#m17) | Phát hiện thiết bị root | Android | ✅ Đã làm | ⭐ | Xong code, **cần phát hành app** |
 | [2](#m2) | Security Headers | Backend | ✅ Đã làm | ⭐ | Xong code, **cần deploy** |
 | [6](#m6) | Giới hạn dữ liệu gửi sang AI | Backend + Android | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy và phát hành app** |
 | [7](#m7) | Chống Prompt Injection | Backend | ✅ Đã làm | ⭐⭐ | Xong code, **cần deploy** |
@@ -38,49 +38,12 @@ Thứ tự ưu tiên thể hiện mức rủi ro. Thứ tự thực hiện (có 
 
 ## 🔴 Ưu tiên cao
 
-<a id="m14"></a>
-### 14. Khóa app bằng sinh trắc học
+Các mục ưu tiên cao đã làm xong (xem phần cuối).
 
-**Vấn đề:** Mở app không cần xác thực; ai cầm điện thoại đã mở khóa đều xem được dữ liệu.
-
-**Giải pháp:** Tùy chọn bật trong Cài đặt, hỗ trợ PIN thiết bị dự phòng.
-
-- Thêm dependency `androidx.biometric:biometric`.
-- Đổi [MainActivity](../app/app/src/main/java/com/example/todoapplication/MainActivity.kt) từ `ComponentActivity` sang `FragmentActivity` (`BiometricPrompt` yêu cầu).
-- `minSdk` là 29, mà `BIOMETRIC_STRONG or DEVICE_CREDENTIAL` không được hỗ trợ ở API 29:
-
-```kotlin
-val authenticators =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) BIOMETRIC_STRONG or DEVICE_CREDENTIAL
-    else BIOMETRIC_WEAK or DEVICE_CREDENTIAL
-```
-
-- Che nội dung cho tới khi xác thực xong, kể cả khi vào từ thông báo, widget, shortcut hay chia sẻ.
-- Quyết định rõ: widget, thông báo nhắc việc, `SnoozeActivity` và `WidgetActionActivity` hiện hoặc thao tác trên task mà không qua `MainActivity`. Khi bật khóa, ẩn tiêu đề task ở những nơi này hoặc ghi rõ là không được bảo vệ.
-
-> [!NOTE]
-> Đây là khóa ở giao diện, không mã hóa dữ liệu (xem mục 15).
-
-**Hoàn thành khi:** chạy đúng trên API 29 và API 30+; hủy xác thực thì không xem được nội dung.
 
 ---
 
 ## 🟠 Ưu tiên trung bình
-
-<a id="m15"></a>
-### 15. Mã hóa database cục bộ
-
-**Vấn đề:** Room lưu task và chat dạng không mã hóa; thiết bị bị root có thể đọc được. (Token đã được mã hóa riêng, xem mục 13.)
-
-**Giải pháp:** SQLCipher (`net.zetetic:sqlcipher-android`; bản `android-database-sqlcipher` đã ngừng phát triển). Mặc định SQLCipher dùng AES-256-CBC kèm HMAC.
-
-1. Làm mục 20 trước (database mã hóa mà khôi phục sang máy khác thì không mở được).
-2. Sinh khóa ngẫu nhiên 32 byte, bọc bằng khóa trong Android Keystore.
-3. Cắm vào [AppDatabase.kt](../app/app/src/main/java/com/example/todoapplication/data/local/AppDatabase.kt) qua `openHelperFactory`.
-4. Chuyển database cũ sang bản mã hóa (`sqlcipher_export`), **giữ nguyên task chưa đồng bộ**. Không dùng xóa-tạo lại.
-5. Xử lý trường hợp mất khóa: xóa database, tải lại từ server, báo cho người dùng.
-
-**Hoàn thành khi:** nâng cấp từ bản cũ không mất dữ liệu; `MigrationTest`, `SyncEngineTest` và bản release (đã minify) chạy đúng.
 
 <a id="m8"></a>
 ### 8. Mã hóa dữ liệu nhạy cảm trong DB server
@@ -98,28 +61,11 @@ val authenticators =
 
 **Hoàn thành khi:** đăng nhập, đăng ký và tìm kiếm vẫn đúng; có kế hoạch đổi khóa.
 
+**Hiện trạng:** lớp 1 có quy trình ở [DEPLOYMENT.md](../backend/DEPLOYMENT.md), mục 10 (sao lưu mã hóa, mã hóa ổ đĩa), cần thực hiện trên server. Lớp 2 **chưa làm** vì đánh đổi lớn (mất tìm kiếm `?q=`, phải chuyển đổi dữ liệu và quản lý thêm khóa); chỉ làm khi có yêu cầu rõ.
+
 ---
 
 ## 🟡 Ưu tiên thấp
-
-<a id="m11"></a>
-### 11. Xóa tài khoản
-
-**Vấn đề:** Người dùng không xóa được tài khoản và dữ liệu của mình (quyền được xóa; kho ứng dụng như Google Play cũng yêu cầu với app cho đăng ký tài khoản).
-
-**Giải pháp:** `DELETE /api/v1/account` (yêu cầu mật khẩu) đánh dấu xóa mềm, xóa cứng sau 30 ngày.
-
-```sql
--- 000011_soft_delete.up.sql (kèm file .down.sql)
-ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
-```
-
-- Khi đánh dấu: tăng `token_version`, chặn đăng nhập, loại khỏi `ListActiveUserIDs`. Access token đã phát vẫn dùng được tối đa `ACCESS_TOKEN_TTL`.
-- Job xóa cứng: xóa trí nhớ trong **Qdrant** trước (cần thêm method xóa theo `user_id`), sau đó xóa dòng `users`; các bảng Postgres tự xóa theo `ON DELETE CASCADE`.
-- App: xóa dữ liệu cục bộ (đã có `UserDataCleaner`).
-- Email chưa dùng lại được trong 30 ngày chờ.
-
-**Hoàn thành khi:** sau job xóa, không còn dữ liệu của người dùng trong Postgres và Qdrant.
 
 <a id="m9"></a>
 ### 9. Quản lý secret
@@ -127,6 +73,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
 **Hiện trạng:** `JWT_SECRET`, `GEMINI_API_KEY`, `DB_PASSWORD` nằm trong `.env` (đã gitignore, repo chỉ chứa `.env.example`). Server từ chối khởi động với `JWT_SECRET` yếu.
 
 **Giải pháp:** Với một máy chủ đơn: `chmod 600 .env`, giới hạn quyền SSH, có quy trình đổi khóa. Chuyển sang Secret Manager (Google, AWS) hoặc Vault khi chạy nhiều máy hoặc nhiều người vận hành.
+
+**Đã làm:** quy trình phân quyền file `.env` và đổi từng khóa ở [DEPLOYMENT.md](../backend/DEPLOYMENT.md), mục 10. Cần thực hiện trên server.
 
 <a id="m16"></a>
 ### 16. Certificate Pinning
@@ -139,12 +87,10 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
 > - Pin là hash của **public key (SPKI)**. Không pin chứng chỉ lá: server dùng Let's Encrypt, chứng chỉ đổi định kỳ.
 > - Luôn có ít nhất một pin dự phòng. Pin sai làm app đã phát hành mất kết nối cho tới khi cập nhật.
 
-<a id="m17"></a>
-### 17. Phát hiện thiết bị root
+**Hiện trạng (07/12/2026): đã chuẩn bị, CHƯA BẬT** vì server production không kết nối được nên không xác minh được chuỗi chứng chỉ.
+- Khối `pin-set` nằm sẵn (ở dạng chú thích) trong [network_security_config.xml](../app/app/src/main/res/xml/network_security_config.xml): ISRG Root X1, X2, Root YR, Root YE; `expiration` 01/12/2027. Let's Encrypt đã chuyển sang chuỗi qua Root YR/YE, nên chỉ ghim X1/X2 là chưa đủ.
+- Trước khi bật: `bash app/tools/kiem-tra-pin.sh` phải báo ĐẠT. Bật xong, chạy thử bản release trên thiết bị (chưa ai chạy thử cấu hình này ở trạng thái bật).
 
-**Vấn đề:** Trên thiết bị root, kẻ tấn công có thể đọc bộ nhớ app và hook API hệ thống.
-
-**Giải pháp:** Thư viện RootBeer, chỉ **cảnh báo** người dùng. Kiểm tra phía client luôn bị vượt qua được, không coi đây là lớp bảo vệ.
 
 ---
 
@@ -193,9 +139,9 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at TIMESTAMP WITH TIME ZONE;
 <a id="m1"></a>
 ### 1. Khóa tài khoản sau nhiều lần đăng nhập sai
 
-**Đã làm:** migration `000009_account_lockout` thêm `failed_login_attempts` và `locked_until`. Sai 5 lần liên tiếp thì khóa 15 phút; đăng nhập đúng thì xóa bộ đếm. Tăng bộ đếm và khóa nằm trong **một** câu lệnh SQL (`RegisterFailedLogin` trong [user_repository.go](../backend/internal/infrastructure/db/user_repository.go)) nên các request song song không ghi đè nhau. Sai email, sai mật khẩu và đang bị khóa cùng trả `"Email hoặc mật khẩu không đúng"`; mật khẩu đúng trong lúc khóa vẫn bị từ chối. Khi tài khoản vừa bị khóa, log ghi `auth.account.locked`. Test: [lockout_test.go](../backend/internal/usecase/auth/lockout_test.go).
+**Đã làm:** migration `000012_account_lockout` (đổi từ `000009` vì `feature/phase-1-3` đã dùng số đó) thêm `failed_login_attempts` và `locked_until`. Sai 5 lần liên tiếp thì khóa 15 phút; đăng nhập đúng thì xóa bộ đếm. Tăng bộ đếm và khóa nằm trong **một** câu lệnh SQL (`RegisterFailedLogin` trong [user_repository.go](../backend/internal/infrastructure/db/user_repository.go)) nên các request song song không ghi đè nhau. Sai email, sai mật khẩu và đang bị khóa cùng trả `"Email hoặc mật khẩu không đúng"`; mật khẩu đúng trong lúc khóa vẫn bị từ chối. Khi tài khoản vừa bị khóa, log ghi `auth.account.locked`. Test: [lockout_test.go](../backend/internal/usecase/auth/lockout_test.go).
 
-**Đánh đổi:** người ngoài biết email có thể cố tình khóa tài khoản đó, và lặp lại ngay khi hết khóa để giữ khóa liên tục (giới hạn theo IP chỉ làm chậm: 5 lần/phút mỗi IP). Người dùng thật cũng không được báo là đang bị khóa. Nếu không chấp nhận, thay bằng rate limit theo email (dùng lại `ratelimit.Limiter`, không cần migration).
+**Đánh đổi:** người ngoài biết email có thể cố tình khóa tài khoản đó, và lặp lại ngay khi hết khóa để giữ khóa liên tục (giới hạn theo IP chỉ làm chậm: 5 lần/phút mỗi IP). Người dùng thật cũng không được báo là đang bị khóa. Nếu không chấp nhận, thay bằng rate limit theo email (dùng lại `ratelimit.Limiter`, không cần migration). **Quyết định (07/12/2026):** tạm giữ cơ chế khóa để phục vụ kiểm thử; xem lại trước khi mở cho người dùng thật.
 
 **Còn lại:** `/auth/register` trả `409 Email đã được sử dụng` nên vẫn dò được email nào đã đăng ký.
 
@@ -237,6 +183,60 @@ Test: [account_test.go](../backend/internal/infrastructure/router/account_test.g
 - Chưa quét thư viện Android; Dependabot cho Gradle sẽ báo.
 - Workflow chưa chạy trên GitHub: nó chạy lần đầu khi có pull request hoặc khi nhánh vào `main`.
 - Thư viện đã nâng khá nhiều bậc (`grpc` 1.66 → 1.83); cần thử các tính năng gọi Gemini trên môi trường thật trước khi deploy.
+
+<a id="m11"></a>
+### 11. Xóa tài khoản
+
+**Đã làm:**
+- `DELETE /api/v1/account` (body `password`, dùng chung giới hạn tần suất với đổi mật khẩu) đánh dấu `deleted_at` (migration `000011_soft_delete`) và tăng `token_version`. Sai mật khẩu trả `400` và được đếm vào bộ đếm khóa.
+- Tài khoản đang chờ xóa không đăng nhập hay refresh được; email chưa dùng lại được; job AI ngầm bỏ qua.
+- Job xóa hẳn ([account_purge.go](../backend/internal/infrastructure/worker/account_purge.go), chạy khi khởi động và mỗi 6 giờ) xử lý tài khoản quá 30 ngày: xóa trí nhớ Qdrant **trước**, rồi xóa dòng `users` (các bảng khác cascade). Qdrant lỗi thì giữ tài khoản để lần sau thử lại. Đặt ở file riêng, không sửa `scheduler.go`.
+- App: Cài đặt → Tài khoản → **Xóa tài khoản**, bắt nhập mật khẩu; thành công thì xóa dữ liệu trên máy.
+
+**Còn lại:**
+- Access token đã phát vẫn dùng được tối đa `ACCESS_TOKEN_TTL` (15 phút).
+- Chưa có chức năng khôi phục trong 30 ngày; người vận hành khôi phục bằng `UPDATE users SET deleted_at = NULL WHERE email = '...'`.
+- Google Play còn yêu cầu một đường gửi yêu cầu xóa ngoài app (trang web); chưa có.
+- Bản sao lưu database còn dữ liệu của tài khoản đã xóa cho tới khi bản sao đó bị hủy.
+
+<a id="m14"></a>
+### 14. Khóa app bằng sinh trắc học
+
+**Đã làm:** công tắc **Khóa ứng dụng** trong Cài đặt → Tài khoản ([AppLock.kt](../app/app/src/main/java/com/example/todoapplication/ui/screens/AppLock.kt)).
+- Xác thực bằng vân tay, khuôn mặt hoặc mã khóa màn hình khi mở app, và khi quay lại sau hơn 30 giây ở nền. Bật hay tắt đều phải xác thực.
+- Đang khóa thì không dựng nội dung app, nên không có hộp thoại nào nổi lên trên; đường dẫn từ thông báo, shortcut, chia sẻ chờ tới khi mở khóa. Chữ đang sửa dở vẫn còn sau khi mở khóa.
+- Chặn chụp màn hình và ảnh thu nhỏ trong Recents (`FLAG_SECURE`).
+- Ngoài app: thông báo nhắc việc và hết phiên tập trung không hiện tên việc, không có nút hoàn thành; widget không liệt kê việc.
+- Màn khóa có nút **Đăng xuất** làm lối thoát; máy bị gỡ mã khóa thì app tự mở.
+
+Dựa trên bản của `feature/phase-1-3` (cùng đường dẫn và khóa cài đặt), thêm các điểm bản đó còn thiếu.
+
+Test: [AppLockTest.kt](../app/app/src/test/java/com/example/todoapplication/ui/screens/AppLockTest.kt). Đã chạy trên máy ảo API 37 bằng mã PIN (07/12/2026): bật/tắt, khóa lại sau 30 giây, mở nguội, chia sẻ lúc đang khóa, giữ nội dung đang sửa, đăng xuất từ màn khóa, thông báo nhắc việc. Bản release cũng đã thử: hỏi xác thực khi mở, hủy thì ở màn khóa, mở khóa đọc được database mã hóa, tắt được khóa.
+
+**Còn lại:**
+- Chưa thử với vân tay/khuôn mặt thật (máy ảo chỉ đặt PIN), và chưa thử trên Android 10 (API 29), nơi dùng `BIOMETRIC_WEAK`.
+- Chưa thử widget trên màn hình chính.
+- Thông báo tóm tắt buổi sáng vẫn hiện **số lượng** việc.
+- Đây là khóa ở giao diện; dữ liệu trên đĩa do mục 15 bảo vệ.
+
+<a id="m15"></a>
+### 15. Mã hóa database cục bộ
+
+**Đã làm:** SQLCipher (`net.zetetic:sqlcipher-android` 4.10.0).
+- Khóa 32 byte ngẫu nhiên, bọc bằng khóa AES-GCM trong Android Keystore ([DatabaseKeyStore.kt](../app/app/src/main/java/com/example/todoapplication/data/local/DatabaseKeyStore.kt)); file khóa bị loại khỏi sao lưu.
+- Database của bản cũ được chuyển sang bản mã hóa bằng `sqlcipher_export`, giữ nguyên dữ liệu kể cả thay đổi chưa đồng bộ; bản gốc chỉ bị thay sau khi bản mới mở được ([DatabaseEncryption.kt](../app/app/src/main/java/com/example/todoapplication/data/local/DatabaseEncryption.kt)).
+- Mất khóa: tạo database mới, tải lại từ server, báo cho người dùng một lần.
+
+Test: [DatabaseEncryptionTest.kt](../app/app/src/androidTest/java/com/example/todoapplication/data/local/DatabaseEncryptionTest.kt) cùng `MigrationTest`, `SyncEngineTest` (19 test trên máy ảo, 07/12/2026); đã thử nâng cấp từ bản cũ lúc offline (không mất việc chưa đồng bộ) và chạy bản release đã minify.
+
+**Còn lại:** mã hóa chống việc đọc file database, không chống được kẻ chiếm quyền ngay trong tiến trình app (thiết bị root có hook). Việc chuyển đổi chạy một lần ở lần mở đầu sau khi nâng cấp, chưa đo với database lớn. Chưa thử trên Android 10 (API 29). APK lớn thêm do thư viện native.
+
+<a id="m17"></a>
+### 17. Phát hiện thiết bị root
+
+**Đã làm:** RootBeer 0.1.1, chỉ cảnh báo một lần, không chặn ([RootWarning.kt](../app/app/src/main/java/com/example/todoapplication/security/RootWarning.kt)).
+
+**Còn lại:** kiểm tra phía client vượt qua được, không coi là lớp bảo vệ. Trên máy ảo không root không hiện cảnh báo; chiều "máy đã root" mới có unit test cho logic, chưa thử trên thiết bị root thật. Một số máy tùy biến có thể bị báo nhầm.
 
 <a id="m18"></a>
 ### 18. Kiểm tra chủ sở hữu khi xóa trí nhớ AI

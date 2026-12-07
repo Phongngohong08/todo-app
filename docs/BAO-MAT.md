@@ -24,6 +24,7 @@ Hệ thống sử dụng cặp token theo chuẩn JWT (HS256):
 - Hash bằng **bcrypt** (`DefaultCost`)
 - Chính sách khi đăng ký và đổi mật khẩu: tối thiểu **8 ký tự**, tối đa **72 byte** (giới hạn kỹ thuật của bcrypt — chặn sớm thành lỗi 400 thay vì âm thầm cắt bớt), không lặp một ký tự và không nằm trong danh sách mật khẩu phổ biến. Không ép chữ hoa/số (NIST SP 800-63B). Không áp khi đăng nhập, để tài khoản cũ vẫn vào được.
 - **Khóa tài khoản:** sai 5 lần liên tiếp thì từ chối đăng nhập 15 phút, kể cả khi nhập đúng. Sai email, sai mật khẩu và đang bị khóa trả cùng một thông báo `401`. Đánh đổi: người biết email có thể cố tình khóa tài khoản đó.
+- **Xóa tài khoản:** `DELETE /api/v1/account` cần mật khẩu; chặn đăng nhập ngay, xóa hẳn dữ liệu (Postgres và Qdrant) sau 30 ngày.
 - **Đổi mật khẩu:** `PUT /api/v1/account/password` cần mật khẩu hiện tại, vô hiệu mọi phiên khác (tăng `token_version`) và trả cặp token mới cho thiết bị đang dùng. Sai mật khẩu hiện tại cũng được đếm vào bộ đếm khóa.
 
 ### Thu hồi Token (Token Revocation)
@@ -52,7 +53,7 @@ Sử dụng thuật toán **Token Bucket** (in-memory, per-process).
 | `POST /auth/login` | 5 lần | 5 lần/phút | Per **IP** |
 | `POST /auth/refresh` | 10 lần | 30 lần/phút | Per **IP** |
 | `POST /auth/logout` | 10 lần | 30 lần/phút | Per **IP** |
-| `PUT /account/password` | 5 lần | 1 lần/phút | Per **UserID** |
+| `PUT /account/password`, `DELETE /account` (đếm chung) | 5 lần | 1 lần/phút | Per **UserID** |
 | Mọi API đã đăng nhập | 60 request | 5 request/giây | Per **UserID** |
 | `POST /ai/chat`, `POST /ai/parse-task` | Theo `AI_RATE_PER_MINUTE` | mặc định 6 lần/phút | Per **UserID** |
 | `POST /ai/memories/trigger-extraction` | 2 lần | 1 lần/20 phút | Per **UserID** |
@@ -188,7 +189,10 @@ Các biện pháp này giảm rủi ro prompt injection, không loại bỏ hoà
 
 - Token lưu trong `EncryptedSharedPreferences` (khóa trong Android Keystore).
 - File token và database cục bộ bị loại khỏi Auto Backup và chuyển máy.
-- Database cục bộ chưa được mã hóa.
+- Database cục bộ mã hóa bằng SQLCipher; khóa 256 bit bọc bằng Android Keystore.
+- Khóa ứng dụng (tùy chọn): vân tay/khuôn mặt/mã máy khi mở và sau 30 giây ở nền; chặn chụp màn hình; thông báo và widget ẩn tên việc.
+- Thiết bị có dấu hiệu root: cảnh báo một lần, không chặn.
+- Ghim chứng chỉ: đã chuẩn bị trong `network_security_config.xml`, **chưa bật**.
 
 ---
 
@@ -246,6 +250,10 @@ flowchart TD
 | HTTP Security Headers | ✅ Có |
 | Giới hạn và tách dữ liệu gửi sang AI | ✅ Có |
 | Database Android loại khỏi sao lưu | ✅ Có |
-| Database Android mã hóa | ⚠️ Chưa có |
+| Database Android mã hóa (SQLCipher) | ✅ Có |
+| Khóa ứng dụng bằng sinh trắc học | ✅ Có (tùy chọn) |
+| Xóa tài khoản và dữ liệu | ✅ Có |
+| Cảnh báo thiết bị root | ✅ Có (chỉ cảnh báo) |
+| Certificate pinning | ⚠️ Chuẩn bị, chưa bật |
 | Rate limiter distributed (Redis) | ⚠️ Chưa có (cần nếu scale nhiều instance) |
 | HTTPS / TLS termination | ⚠️ Do reverse proxy (Nginx) đảm nhiệm |

@@ -30,6 +30,7 @@
 - **Đăng ký**: mở app lần đầu → nhấn **"Đăng ký ngay"** → nhập Họ tên, Email, Mật khẩu (tối thiểu 8 ký tự, không dùng mật khẩu quá phổ biến như `12345678`) → **Tạo tài khoản**.
 - **Đăng nhập**: nhập Email + Mật khẩu → **Đăng nhập**. Sau khi đăng nhập, app mở tab **Hôm nay**.
 - Nhập sai mật khẩu 5 lần liên tiếp thì tài khoản bị khóa đăng nhập 15 phút (app vẫn báo "Tài khoản hoặc mật khẩu không chính xác"). Đợi hết thời gian khóa rồi thử lại.
+- Nếu điện thoại có dấu hiệu đã root, app cảnh báo một lần rồi vẫn dùng bình thường.
 - Phiên đăng nhập được giữ tự động; nếu hết hạn, app sẽ tự đưa bạn về màn đăng nhập.
 - Toàn bộ dữ liệu (công việc, bước con, danh mục, thứ tự sắp xếp, mục tiêu, lịch sử chat AI) lưu theo tài khoản — đăng nhập trên máy khác sẽ thấy đầy đủ.
 - **Đăng xuất**: vào **Tôi → ⚙ Thiết lập → Tài khoản** (xem [mục 15](#15-thiết-lập)).
@@ -253,7 +254,9 @@ Mở **Tôi → ⚙**:
 - Nhấn **Lưu thiết lập** cho các mục trên (lưu theo tài khoản).
 - **🔔 Thông báo** (áp dụng ngay, theo từng máy): bật/tắt và giờ **tóm tắt buổi sáng**, bật/tắt **tổng kết tuần**, **giờ nhắc cho việc "cả ngày"**.
 - **👤 Tài khoản**:
+  - **Khóa ứng dụng** — cần điện thoại đã đặt mã khóa màn hình. Khi bật, app hỏi vân tay/khuôn mặt/mã máy lúc mở và khi quay lại sau 30 giây; không chụp được màn hình app; thông báo và widget không hiện tên việc.
   - **Đổi mật khẩu** — nhập mật khẩu hiện tại và mật khẩu mới hai lần. Máy này vẫn đăng nhập; các thiết bị khác sẽ phải đăng nhập lại.
+  - **Xóa tài khoản** — nhập mật khẩu để xác nhận. Bạn bị đăng xuất ở mọi thiết bị, không đăng nhập lại được; dữ liệu bị xóa hẳn sau 30 ngày. Thay đổi chưa đồng bộ trên máy bị bỏ.
   - **Đăng xuất khỏi máy này** — các thiết bị khác vẫn đăng nhập.
   - **Đăng xuất khỏi mọi thiết bị** — dùng khi mất điện thoại hoặc đăng nhập nhầm ở máy lạ.
   - App gửi nốt các thay đổi chưa đồng bộ trước khi đăng xuất; nếu đang offline, app hỏi lại vì đăng xuất lúc đó sẽ làm mất các thay đổi chưa gửi.

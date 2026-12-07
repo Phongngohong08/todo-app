@@ -17,8 +17,9 @@
 
 - **R1. Đọc trước khi sửa.** Đọc nội dung hiện tại của file để không ghi đè thay đổi của nhánh kia.
 - **R2. Migration.**
-  - Liệt kê `backend/migrations/` trước khi tạo file mới. Mới nhất hiện nay: `000009`.
-  - Số đã giữ chỗ: `000010_user_timezone` (C), `000011_soft_delete` (mục 11). `000009_account_lockout` (mục 1) đã dùng. Việc khác lấy từ `000012`.
+  - Liệt kê `backend/migrations/` trước khi tạo file mới. Mới nhất hiện nay: `000012`.
+  - Đã dùng: `000009_personal_organizer` (`feature/phase-1-3`, chưa merge), `000011_soft_delete` (mục 11), `000012_account_lockout` (mục 1). Giữ chỗ: `000010_user_timezone` (C). Việc khác lấy từ `000013`.
+  - Số được phép vắng tạm thời khai trong `reservedVersions` ([migrate_test.go](../backend/internal/infrastructure/db/migrate_test.go)); merge nhánh nào thì bỏ số đó.
   - Mỗi thay đổi một cặp `.up.sql`/`.down.sql`. Không dùng chung file, không sửa file đã phát hành. Trùng số thì API không khởi động.
   - API áp mọi version còn thiếu, nên `000011` merge trước `000010` vẫn chạy, miễn là các file không phụ thuộc nhau.
 - **R3. `UserRepository` thuộc nhánh Bảo mật.** Scheduling chỉ dùng `ListActiveUserIDs`; cần method mới (ví dụ cho C) thì phối hợp trước. Đổi interface phải cập nhật mock trong `usecase/auth/auth_test.go` và `infrastructure/router/router_test.go`.
@@ -62,7 +63,7 @@ Nhánh không sở hữu phải báo trước khi sửa. Tiền tố **`APP/`** 
 | `backend/migrations/` | Chung | Xem R2 |
 | `backend/docker-compose.prod.yml` | 🔐 | Mục 19 |
 | `APP/data/sync/` (`SyncEngine`, `SyncWorker`, `SyncScheduler`) | ⚙️ | 🔐 báo khi đổi `TaskEntity` hoặc cách khởi tạo database |
-| `APP/data/notifications/` | ⚙️ | 🔐 báo khi đổi cách khởi tạo database hoặc ẩn nội dung thông báo (mục 14) |
+| `APP/data/notifications/` | ⚙️ | 🔐 báo khi đổi cách khởi tạo database hoặc ẩn nội dung thông báo (mục 14). **Đã sửa:** `ReminderWorker`, `FocusSession` ẩn tên việc khi khóa bật |
 | `APP/data/repository/TaskEffects.kt` | ⚙️ | Xem R11 |
 | `APP/data/local/` | 🔐 | Mục 15; xem R10, R11 |
 | `APP/data/api/NetworkClient.kt` | Chung | I (429) và mục 4, 16 |
@@ -102,15 +103,15 @@ Xong một giai đoạn và test đạt mới sang giai đoạn sau. Các việc
 | **2. Scheduling** | ⚙️ F | Digest không bị hủy khi mở app | Tái hiện trước khi sửa |
 | | ⚙️ B → A | Chống chạy trùng, rồi worker pool | A theo R6 |
 | | ⚙️ I, E | Xử lý 429, backoff và phân loại lỗi | Làm cùng nhau (cùng file) |
-| **3. Auth và schema** | 🔐 1 | Khóa tài khoản (`000009`) | ✅ Xong code |
+| **3. Auth và schema** | 🔐 1 | Khóa tài khoản (`000012`) | ✅ Xong code |
 | | ⚙️ C | Timezone theo user (`000010`) | Sau A, B; theo R3 |
 | | 🔐 3 | Structured logging | ✅ Xong code (R5) |
 | | 🔐 5 → 4 | Chính sách mật khẩu, đổi mật khẩu | ✅ Xong code |
-| | 🔐 11 | Xóa tài khoản (`000011`) | Sau A, B |
+| | 🔐 11 | Xóa tài khoản (`000011`) | ✅ Xong code (job ở file riêng, không sửa `scheduler.go`) |
 | | 🔐 12 | Quét lỗ hổng thư viện | ✅ Xong code |
-| **4. Android** | 🔐 14 | Biometric | Theo R9 |
-| **5. Nặng, dài hạn** | 🔐 15 | SQLCipher | Sau E, 20 (R10) |
-| | 🔐 8, 9, 16, 17 | Mã hóa DB server, secret, pinning, root | — |
+| **4. Android** | 🔐 14 | Biometric | ✅ Xong code (R9) |
+| **5. Nặng, dài hạn** | 🔐 15 | SQLCipher | ✅ Xong code (không chờ E; kiểm tra lại khi làm E) |
+| | 🔐 8, 9, 16, 17 | Mã hóa DB server, secret, pinning, root | 17 ✅; 8, 9 chờ làm trên server; 16 chưa bật |
 | | ⚙️ H, G, M | Retry job, batch push, chẩn đoán | G cần thiết kế API mới |
 
 Không cần làm: ⚙️ **D, K, L** (đã đóng, lý do ghi trong tài liệu Scheduling), 🔐 **13** (token đã mã hóa bằng khóa Keystore). 🔐 **10** chỉ cần kiểm tra trên server.
@@ -145,3 +146,16 @@ go build ./... && go test ./...
 **⚙️ Scheduling:**
 - [ ] Số worker ≤ 10, có rate limiter và xử lý hết hạn mức (R6).
 - [ ] Không có `UNMETERED` trong constraint (R8).
+
+---
+
+## 6. Lưu ý khi merge `feature/phase-1-3`
+
+Nhánh này rẽ từ `main` và chưa vào `main`. Khi merge với nhánh bảo mật:
+- Xung đột văn bản (thử merge ngày 07/12/2026, trước các thay đổi của mục 11, 15, 17): `NetworkCallExt.kt`, `Repositories.kt`, `RegisterScreen.kt`, `SettingsScreen.kt`, `AuthViewModels.kt`, `SettingsViewModel.kt`, `gemini.go`.
+- Nhánh đó dùng string resource (Việt/Anh); chữ mới của nhánh bảo mật còn viết cứng tiếng Việt.
+- `MainActivity` và `ui/screens/AppLock.kt` có ở cả hai: **giữ bản của nhánh bảo mật** (không dựng nội dung khi khóa, `FLAG_SECURE`, ẩn nội dung ngoài app), và giữ bản sửa crash màn khởi động (`try/catch` quanh `splash.iconView`). Cài đặt lưu cùng khóa `app_lock`, nhưng bên đó dùng DataStore: kiểm tra phần chuyển dữ liệu.
+- Widget/tile/Glance mới bên đó phải gọi `AppLock.hidesContent()` trước khi hiện tên việc.
+- Database Room bên đó có bảng mới: phải đi qua `AppDatabase.open()` để được mã hóa; chạy lại `DatabaseEncryptionTest` và `MigrationTest`.
+- Bảng mới ở server đều `ON DELETE CASCADE` theo `users` nên xóa tài khoản vẫn sạch; bỏ `9` khỏi `reservedVersions`.
+

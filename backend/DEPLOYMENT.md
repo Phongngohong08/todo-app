@@ -271,3 +271,42 @@ docker compose -f docker-compose.prod.yml restart api
 | `curl` port 80 timeout / Certbot `Timeout during connect` | Firewall chặn 80/443 hoặc DNS trỏ sai IP | Mở Security Group + `ufw`; đối chiếu IP public với bản ghi A (**Bước 4.1**) |
 | `502 Bad Gateway` từ nginx | Container `prod-api` chết | `docker compose -f docker-compose.prod.yml logs api` |
 | `404 page not found` ở `/api/v1/` | **Bình thường** — đây là response mặc định của Gin cho route gốc | Không cần xử lý; test bằng endpoint thật (`/api/v1/auth/register`) |
+
+---
+
+## 10. Secret, sao lưu và mã hóa
+
+### Quyền truy cập
+
+```bash
+chmod 600 backend/.env        # chỉ chủ sở hữu đọc được
+```
+
+Đăng nhập SSH bằng khóa, tắt đăng nhập bằng mật khẩu (`PasswordAuthentication no` trong `/etc/ssh/sshd_config`), và chỉ cấp tài khoản cho người thật sự vận hành.
+
+### Đổi khóa (khi nghi lộ, hoặc khi người vận hành nghỉ)
+
+| Khóa | Cách đổi | Ảnh hưởng |
+| :--- | :--- | :--- |
+| `JWT_SECRET` | `openssl rand -hex 32`, ghi vào `.env`, chạy `docker compose -f docker-compose.prod.yml up -d api` | Mọi người phải đăng nhập lại |
+| `GEMINI_API_KEY` | Tạo khóa mới, ghi vào `.env`, `up -d api`, rồi thu hồi khóa cũ | Không gián đoạn đáng kể |
+| `DB_PASSWORD` | Đổi trong database trước (lệnh ở mục 3), rồi ghi vào `.env` và `up -d` | API gián đoạn ngắn |
+
+### Sao lưu mã hóa
+
+```bash
+# Sao lưu: dữ liệu được mã hóa trước khi chạm đĩa (gpg sẽ hỏi mật khẩu sao lưu)
+docker exec prod-postgres pg_dump -U postgres todo_db | gpg --symmetric --cipher-algo AES256 -o todo_db_$(date +%F).sql.gpg
+
+# Khôi phục vào một database trống
+gpg --decrypt todo_db_2026-12-07.sql.gpg | docker exec -i prod-postgres psql -U postgres -d todo_db
+```
+
+- Giữ mật khẩu sao lưu ở nơi khác với máy chủ; mất nó là mất bản sao lưu.
+- Đặt thời hạn hủy bản sao lưu cũ: chúng còn giữ dữ liệu của tài khoản người dùng đã xóa.
+- Lệnh trên chỉ sao lưu Postgres. Trí nhớ AI nằm trong volume của Qdrant.
+
+### Mã hóa ổ đĩa
+
+Bật mã hóa volume và snapshot ở nhà cung cấp máy chủ. Đây là lớp bảo vệ khi ổ đĩa hoặc snapshot bị lấy đi; nó không bảo vệ trước người đã vào được máy đang chạy.
+

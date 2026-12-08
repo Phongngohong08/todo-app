@@ -166,6 +166,25 @@ Các biện pháp này giảm rủi ro prompt injection, không loại bỏ hoà
 
 **File liên quan:** [`gemini/prompt.go`](../backend/internal/infrastructure/gemini/prompt.go), [`usecase/aicontext`](../backend/internal/usecase/aicontext/tasks.go)
 
+### Mã hóa lịch sử chat
+
+Chỉ **bản lưu trên điện thoại** được mã hóa. Bản gốc trên server **không** mã hóa.
+
+| Nơi dữ liệu nằm | Bảo vệ |
+|---|---|
+| Điện thoại | SQLCipher 4.10.0 mã hóa cả file database (không riêng bảng chat), thuật toán mặc định của SQLCipher 4: AES-256-CBC kèm HMAC-SHA512 trên từng trang. Xóa khi đăng xuất |
+| Khóa trên điện thoại | 32 byte ngẫu nhiên, sinh riêng mỗi máy, bọc bằng khóa AES-256-GCM trong Android Keystore. Chép file sang máy khác thì không mở được |
+| Đường truyền | HTTPS (TLS) từ app đến server và từ server đến Gemini |
+| PostgreSQL trên server | Nội dung chat ở dạng đọc được. Mã hóa ổ đĩa chỉ bảo vệ khi ổ đĩa hoặc snapshot bị lấy đi |
+
+**Giới hạn:**
+
+- Không phải mã hóa đầu cuối: server và Google đọc được chat, vì AI cần nội dung để trả lời.
+- Khóa Keystore không đòi vân tay mỗi lần dùng. Khóa ứng dụng chỉ chặn ở giao diện; mã chạy được bên trong app (thiết bị root) vẫn giải mã được database.
+- Chưa mã hóa cột trên server là quyết định có chủ ý, xem [DE-XUAT-BAO-MAT.md](DE-XUAT-BAO-MAT.md), mục 8.
+
+**File liên quan:** [`DatabaseKeyStore.kt`](../app/app/src/main/java/com/example/todoapplication/data/local/DatabaseKeyStore.kt), [`DatabaseEncryption.kt`](../app/app/src/main/java/com/example/todoapplication/data/local/DatabaseEncryption.kt)
+
 ---
 
 ## 10. Log và dấu vết sự kiện
@@ -251,6 +270,7 @@ flowchart TD
 | Giới hạn và tách dữ liệu gửi sang AI | ✅ Có |
 | Database Android loại khỏi sao lưu | ✅ Có |
 | Database Android mã hóa (SQLCipher) | ✅ Có |
+| Mã hóa lịch sử chat trong database server | ❌ Chưa có (quyết định có chủ ý) |
 | Khóa ứng dụng bằng sinh trắc học | ✅ Có (tùy chọn) |
 | Xóa tài khoản và dữ liệu | ✅ Có |
 | Cảnh báo thiết bị root | ✅ Có (chỉ cảnh báo) |

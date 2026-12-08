@@ -26,3 +26,6 @@ desktop.ini
 thamkhao
 baocao
 hoc-android/
+
+# Hướng dẫn deploy EC2 dùng riêng, không đẩy lên git
+docs/HUONG-DAN-DEPLOY-EC2.md

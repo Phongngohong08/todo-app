@@ -61,7 +61,7 @@ Các mục ưu tiên cao đã làm xong (xem phần cuối).
 
 **Hoàn thành khi:** đăng nhập, đăng ký và tìm kiếm vẫn đúng; có kế hoạch đổi khóa.
 
-**Hiện trạng:** lớp 1 có quy trình ở [DEPLOYMENT.md](../backend/DEPLOYMENT.md), mục 10 (sao lưu mã hóa, mã hóa ổ đĩa), cần thực hiện trên server. Lớp 2 **chưa làm** vì đánh đổi lớn (mất tìm kiếm `?q=`, phải chuyển đổi dữ liệu và quản lý thêm khóa); chỉ làm khi có yêu cầu rõ.
+**Hiện trạng:** lớp 1 có quy trình ở [DEPLOYMENT.md](../backend/DEPLOYMENT.md), mục 10 (sao lưu mã hóa, mã hóa ổ đĩa), cần thực hiện trên server. **Quyết định (07/12/2026):** không làm lớp 2, chỉ làm lớp 1. Lớp 2 đánh đổi lớn (phải viết lại tìm kiếm `?q=`, chuyển đổi dữ liệu cũ, mất khóa là mất dữ liệu) mà không chống được kẻ chiếm server và không che trí nhớ AI trong Qdrant. Xem lại nếu có yêu cầu bắt buộc.
 
 ---
 

@@ -122,7 +122,7 @@ object RecurrenceRules {
      * Chỉ là dự báo để người dùng xem trước (tính theo lịch, kể cả với việc lặp theo ngày hoàn thành);
      * task thật của lần kế tiếp chỉ xuất hiện khi hoàn thành lần này.
      */
-    fun projectedOccurrences(
+    fun  projectedOccurrences(
         dueAt: Long,
         spec: Spec,
         untilMillis: Long,

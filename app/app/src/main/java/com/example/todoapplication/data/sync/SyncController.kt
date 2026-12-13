@@ -19,6 +19,8 @@ class SyncController(
 
     val isSyncing: Flow<Boolean> get() = scheduler.isSyncing
 
+    val lastMetrics: Flow<SyncMetrics?> get() = engine.lastMetrics
+
     /** false cho tới khi lần đồng bộ đầu tiên (sau đăng nhập) thành công — để màn hình hiện "đang tải". */
     val hasSyncedOnce: Flow<Boolean> = syncStateDao.observe()
         .map { it?.lastSyncedAt != null }

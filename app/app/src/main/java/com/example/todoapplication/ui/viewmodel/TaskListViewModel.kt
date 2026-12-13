@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 const val ALL_CATEGORIES = "ALL"
@@ -66,7 +67,8 @@ data class TaskListUiState(
     val isRefreshing: Boolean = false,
     val quickAddLoading: Boolean = false,
     /** "yyyy-MM-dd" hôm nay — để biết thẻ nào đang trong "Ngày của tôi". */
-    val today: String = ""
+    val today: String = "",
+    val todayDate: LocalDate = LocalDate.now()
 ) {
     val hasFilter: Boolean
         get() = query.isNotBlank() || selectedCategory != ALL_CATEGORIES || smartFilter != SmartFilter.NONE
@@ -125,7 +127,8 @@ class TaskListViewModel(
         val completed: Int,
         val overdue: Int,
         val recommendations: Map<String, String>,
-        val today: String
+        val today: String,
+        val todayDate: LocalDate
     )
 
     private data class SyncInfo(val isOnline: Boolean, val pendingCount: Int, val hasSyncedOnce: Boolean)
@@ -144,6 +147,7 @@ class TaskListViewModel(
         val z = zone()
         val list = if (smart == SmartFilter.NONE) all else all.filter { !it.isCompleted && smart.matches(it, now) }
         val pending = list.filter { !it.isCompleted }
+        val localDate = Instant.ofEpochMilli(now).atZone(z).toLocalDate()
         ListState(
             tasks = list,
             sections = groupTasks(list, sort, now, z),
@@ -152,7 +156,8 @@ class TaskListViewModel(
             completed = list.size - pending.size,
             overdue = pending.count { it.isOverdue(now) },
             recommendations = recommendations(list, now, z),
-            today = Instant.ofEpochMilli(now).atZone(z).toLocalDate().toString()
+            today = localDate.toString(),
+            todayDate = localDate
         )
     }.flowOn(computeDispatcher)
 
@@ -185,7 +190,8 @@ class TaskListViewModel(
             pendingSyncCount = syncInfo.pendingCount,
             isRefreshing = transient.isRefreshing,
             quickAddLoading = transient.quickAddLoading,
-            today = list.today
+            today = list.today,
+            todayDate = list.todayDate
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), TaskListUiState())
 
@@ -206,8 +212,9 @@ class TaskListViewModel(
             val result = sync.syncNow()
             transient.update { it.copy(isRefreshing = false) }
             when (result) {
-                SyncResult.Success, SyncResult.NotLoggedIn, SyncResult.AuthError -> Unit
+                SyncResult.Success, SyncResult.NotLoggedIn, SyncResult.AuthError, SyncResult.Stopped -> Unit
                 SyncResult.NetworkError -> emit(TaskListEvent.Message("Không có mạng — thay đổi sẽ tự đồng bộ khi có mạng"))
+                is SyncResult.RateLimited -> emit(TaskListEvent.Message("Đồng bộ đang giãn nhịp do giới hạn tốc độ, sẽ thử lại sau"))
                 is SyncResult.ServerError -> emit(TaskListEvent.Message("Máy chủ đang bận, sẽ thử đồng bộ lại sau"))
             }
         }
@@ -341,8 +348,9 @@ class TaskListViewModel(
     private fun applyDragOrder(pending: List<Task>, order: List<String>?): List<Task> {
         if (order == null) return pending
         val byId = pending.associateBy { it.id }
+        val orderSet = order.toHashSet()
         val ordered = order.mapNotNull { byId[it] }
-        return ordered + pending.filter { it.id !in order.toSet() } // việc mới xuất hiện trong lúc sắp xếp
+        return ordered + pending.filter { it.id !in orderSet } // việc mới xuất hiện trong lúc sắp xếp
     }
 
     companion object {
@@ -353,7 +361,8 @@ class TaskListViewModel(
                     ServiceLocator.categoryRepository,
                     ServiceLocator.syncController,
                     ServiceLocator.aiRepository,
-                    ServiceLocator.sessionManager
+                    ServiceLocator.sessionManager,
+                    computeDispatcher = ServiceLocator.dispatchers.backgroundCompute
                 )
             }
         }

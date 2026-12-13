@@ -50,8 +50,11 @@ interface TaskDao {
     suspend fun upsertAll(tasks: List<TaskEntity>)
 
     // ── Đồng bộ ──
-    @Query("SELECT * FROM tasks WHERE isDirty = 1")
+    @Query("SELECT * FROM tasks WHERE isDirty = 1 ORDER BY id ASC")
     suspend fun getDirty(): List<TaskEntity>
+
+    @Query("SELECT * FROM tasks WHERE isDirty = 1 AND (:afterId IS NULL OR id > :afterId) ORDER BY id ASC LIMIT :limit")
+    suspend fun getDirtyChunk(afterId: String?, limit: Int): List<TaskEntity>
 
     @Query("SELECT id FROM tasks WHERE isDirty = 1")
     suspend fun getDirtyIds(): List<String>
@@ -178,6 +181,9 @@ interface SubtaskDao {
     @Query("SELECT * FROM subtasks WHERE taskId = :taskId ORDER BY position ASC")
     suspend fun getForTask(taskId: String): List<SubtaskEntity>
 
+    @Query("SELECT * FROM subtasks WHERE taskId IN (:taskIds) ORDER BY position ASC")
+    suspend fun getForTaskIds(taskIds: List<String>): List<SubtaskEntity>
+
     @Upsert
     suspend fun upsert(item: SubtaskEntity)
 
@@ -267,4 +273,70 @@ interface SyncStateDao {
 
     @Query("UPDATE sync_state SET categoriesDirty = 0 WHERE id = 0 AND categoriesVersion = :version")
     suspend fun markCategoriesSynced(version: Int)
+}
+
+@Dao
+interface SyncCheckpointDao {
+    @Query("SELECT * FROM sync_checkpoint WHERE id = 0")
+    suspend fun get(): SyncCheckpointEntity?
+
+    @Query("SELECT * FROM sync_checkpoint WHERE id = 0")
+    fun observe(): Flow<SyncCheckpointEntity?>
+
+    @Upsert
+    suspend fun upsert(checkpoint: SyncCheckpointEntity)
+
+    @Transaction
+    suspend fun update(transform: (SyncCheckpointEntity) -> SyncCheckpointEntity): SyncCheckpointEntity {
+        val next = transform(get() ?: SyncCheckpointEntity())
+        upsert(next)
+        return next
+    }
+
+    suspend fun saveProgress(phase: String, lastTaskId: String?, processed: Int, total: Int, now: Long) {
+        update {
+            it.copy(
+                phase = phase,
+                lastProcessedTaskId = lastTaskId,
+                processedCount = processed,
+                totalCount = total,
+                updatedAt = now
+            )
+        }
+    }
+
+    suspend fun recordFailure(cooldownUntil: Long, stopReason: Int?, now: Long): SyncCheckpointEntity =
+        update {
+            it.copy(
+                consecutiveFailures = it.consecutiveFailures + 1,
+                cooldownUntil = maxOf(it.cooldownUntil, cooldownUntil),
+                lastStopReason = stopReason ?: it.lastStopReason,
+                updatedAt = now
+            )
+        }
+
+    suspend fun recordStopReason(stopReason: Int, now: Long) {
+        update { it.copy(lastStopReason = stopReason, updatedAt = now) }
+    }
+
+    suspend fun setResyncRequested(requested: Boolean, now: Long) {
+        update { it.copy(resyncRequested = requested, updatedAt = now) }
+    }
+
+    suspend fun resetAfterSuccess(now: Long) {
+        update {
+            SyncCheckpointEntity(
+                id = 0,
+                phase = SyncCheckpointEntity.PHASE_IDLE,
+                lastProcessedTaskId = null,
+                processedCount = 0,
+                totalCount = 0,
+                consecutiveFailures = 0,
+                cooldownUntil = 0L,
+                lastStopReason = null,
+                resyncRequested = false,
+                updatedAt = now
+            )
+        }
+    }
 }

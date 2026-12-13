@@ -85,11 +85,10 @@ fun StatsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Header with gear icon
+            // Header with gear icon (Scaffold innerPadding đã gồm status bar)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -527,14 +526,14 @@ private fun WeeklyProductivityChart(
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 16.dp)) {
             Surface(shape = RoundedCornerShape(12.dp), color = primaryColor.copy(alpha = 0.1f)) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$totalCompleted", color = primaryColor, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                    Text("$totalCompleted", style = NumericDisplayStyle.copy(fontSize = 22.sp), color = primaryColor)
                     Text("Hoàn thành tuần", color = primaryColor.copy(alpha = 0.7f), fontSize = 10.sp)
                 }
             }
             if (bestDay >= 0 && weeklyData[bestDay] > 0) {
                 Surface(shape = RoundedCornerShape(12.dp), color = tertiaryColor.copy(alpha = 0.1f)) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(last7Days.getOrElse(bestDay) { "?" }, color = tertiaryColor, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
+                        Text(last7Days.getOrElse(bestDay) { "?" }, color = tertiaryColor, fontWeight = FontWeight.Bold, fontSize = 22.sp)
                         Text("Ngày năng suất nhất", color = tertiaryColor.copy(alpha = 0.7f), fontSize = 10.sp)
                     }
                 }
@@ -652,8 +651,9 @@ private data class DayCell(val month: Int, val dom: Int, val count: Int, val inY
 @Composable
 private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modifier = Modifier) {
     val year = remember { Calendar.getInstance().get(Calendar.YEAR) }
-    val cell = 12.dp
-    val gap = 3.dp
+    val cell = 16.dp
+    val gap = 4.dp
+    val monthHeaderHeight = 20.dp
     val maxV = (data.values.maxOrNull() ?: 1).coerceAtLeast(1)
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
 
@@ -678,32 +678,66 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
 
     val dayLabels = listOf("CN", "T2", "T3", "T4", "T5", "T6", "T7")
     val monthShort = listOf("Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11", "Th12")
-    var lastMonth = -1
+    val weekMonthLabels = remember(weeks) {
+        var lastMonth = -1
+        weeks.map { week ->
+            val firstInYear = week.firstOrNull { it.inYear && it.dom <= 7 }
+            if (firstInYear != null && firstInYear.month != lastMonth) {
+                lastMonth = firstInYear.month
+                monthShort[firstInYear.month]
+            } else ""
+        }
+    }
 
     Column(modifier) {
         Row {
-            // Cột nhãn thứ (cố định bên trái)
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                Spacer(Modifier.height(14.dp)) // chừa chỗ cho hàng nhãn tháng
+            // Cột nhãn thứ (cố định bên trái, căn thẳng từng hàng ô ngày)
+            Column(
+                modifier = Modifier.widthIn(min = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                Spacer(Modifier.height(monthHeaderHeight)) // chừa chỗ khớp hàng nhãn tháng
                 dayLabels.forEach { d ->
                     Box(modifier = Modifier.height(cell), contentAlignment = Alignment.CenterStart) {
-                        Text(d, fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            d,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            softWrap = false,
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.wrapContentHeight(unbounded = true)
+                        )
                     }
                 }
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
             // Lưới tuần (cuộn ngang)
-            Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                // Hàng nhãn tháng
-                Row {
-                    weeks.forEach { week ->
-                        val firstInYear = week.firstOrNull { it.inYear && it.dom <= 7 }
-                        val label = if (firstInYear != null && firstInYear.month != lastMonth) {
-                            lastMonth = firstInYear.month
-                            monthShort[firstInYear.month]
-                        } else ""
-                        Box(modifier = Modifier.width(cell + gap).height(14.dp)) {
-                            if (label.isNotEmpty()) Text(label, fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                // Hàng nhãn tháng (unbounded width để "Th10", "Th11", "Th12" không bị xuống dòng hay cắt chữ)
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    weekMonthLabels.forEach { label ->
+                        Box(
+                            modifier = Modifier.width(cell).height(monthHeaderHeight),
+                            contentAlignment = Alignment.BottomStart
+                        ) {
+                            if (label.isNotEmpty()) {
+                                Text(
+                                    label,
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                    softWrap = false,
+                                    maxLines = 1,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true)
+                                )
+                            }
                         }
                     }
                 }
@@ -720,7 +754,7 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
                                 Box(
                                     modifier = Modifier
                                         .size(cell)
-                                        .clip(RoundedCornerShape(3.dp))
+                                        .clip(RoundedCornerShape(4.dp))
                                         .background(color)
                                 )
                             }
@@ -729,16 +763,16 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         // Chú thích
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Ít", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(4.dp))
+            Text("Ít", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
             listOf(0.35f, 0.55f, 0.75f, 1f).forEach { a ->
-                Box(modifier = Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(baseColor.copy(alpha = a)))
-                Spacer(Modifier.width(3.dp))
+                Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(baseColor.copy(alpha = a)))
+                Spacer(Modifier.width(4.dp))
             }
-            Text("Nhiều", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Nhiều", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -746,7 +780,7 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
 @Composable
 private fun BigMetric(value: String, label: String, color: Color) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp)
+        Text(value, style = NumericDisplayStyle.copy(fontSize = 30.sp, lineHeight = 36.sp), color = color)
         Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
     }
 }
@@ -777,7 +811,7 @@ private fun GoalCard(goal: com.example.todoapplication.domain.GoalProgress, onEd
                     strokeWidth = 6.dp,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
-                Text("${goal.doneToday}/${goal.goal}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("${goal.doneToday}/${goal.goal}", style = NumericDisplayStyle.copy(fontSize = 14.sp), color = MaterialTheme.colorScheme.onSurface)
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {

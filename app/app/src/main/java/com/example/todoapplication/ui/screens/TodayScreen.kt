@@ -248,7 +248,7 @@ private fun TodayHeader(state: TodayUiState, onCoach: () -> Unit) {
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp
                     )
-                    Text(greeting(state.userName), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                    Text(greeting(state.userName), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp)
                 }
                 IconButton(onClick = onCoach, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.SmartToy, contentDescription = "AI Coach", tint = Color.White)
@@ -284,7 +284,7 @@ private fun GoalRow(goal: GoalProgress) {
                 trackColor = Color.White.copy(alpha = 0.25f),
                 strokeWidth = 5.dp
             )
-            Text("${goal.doneToday}/${goal.goal}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("${goal.doneToday}/${goal.goal}", style = NumericDisplayStyle.copy(fontSize = 13.sp), color = Color.White)
         }
         Spacer(Modifier.width(14.dp))
         Column {

@@ -445,7 +445,7 @@ fun TaskDetailScreen(
                         IconButton(onClick = { recurrenceInterval = (recurrenceInterval - 1).coerceAtLeast(1) }) {
                             Icon(Icons.Default.Remove, contentDescription = "Giảm")
                         }
-                        Text("$recurrenceInterval", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("$recurrenceInterval", style = NumericDisplayStyle.copy(fontSize = 16.sp), color = MaterialTheme.colorScheme.onSurface)
                         IconButton(onClick = { recurrenceInterval = (recurrenceInterval + 1).coerceAtMost(RecurrenceRules.MAX_INTERVAL) }) {
                             Icon(Icons.Default.Add, contentDescription = "Tăng")
                         }

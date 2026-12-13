@@ -7,6 +7,7 @@ import com.example.todoapplication.data.local.TaskEntity
 import com.example.todoapplication.data.local.toDomain
 import com.example.todoapplication.domain.RecurrenceRules
 import com.example.todoapplication.domain.SortOrder
+import com.example.todoapplication.domain.model.Recurrence
 import com.example.todoapplication.domain.model.RecurrenceMode
 import com.example.todoapplication.domain.model.Subtask
 import com.example.todoapplication.domain.model.Task
@@ -117,6 +118,62 @@ class TaskRepository(
         }
         effects.afterLocalWrite(listOf(entity), emptyList())
         return entity.toDomain()
+    }
+
+    /**
+     * Tạo sẵn [count] task mẫu trực tiếp vào Room (isDirty = true) mà KHÔNG tự kích hoạt sync ngay,
+     * phục vụ đo thực nghiệm A/B Testing (Baseline vs Proposed) theo lô.
+     */
+    suspend fun seedBenchmarkTasks(count: Int = 50): Int {
+        if (count <= 0) return 0
+        val now = clock()
+        val priorities = listOf("HIGH", "MEDIUM", "LOW")
+        val categories = listOf("WORK", "PERSONAL", "OTHER")
+        val templates = listOf(
+            "Hoàn thiện báo cáo tuần",
+            "Ôn tập thuật toán lập lịch",
+            "Kiểm thử API đồng bộ offline",
+            "Dọn dẹp ghi chú học tập",
+            "Chuẩn bị slide thuyết trình",
+            "Đọc tài liệu Jetpack Compose",
+            "Tối ưu truy vấn Room Database",
+            "Lên kế hoạch công việc ngày mai",
+            "Kiểm tra log server Go",
+            "Tổng hợp số liệu thực nghiệm"
+        )
+        val entities = List(count) { idx ->
+            val num = idx + 1
+            val createdAt = now + idx
+            TaskEntity(
+                id = UUID.randomUUID().toString(),
+                title = "[Bench #%02d] %s".format(num, templates[idx % templates.size]),
+                description = "Task mẫu #$num tạo sẵn để đo hiệu năng đồng bộ & đa luồng.",
+                priority = priorities[idx % priorities.size],
+                dueAt = null,
+                status = TaskStatus.TODO,
+                category = categories[idx % categories.size],
+                recurrence = Recurrence.NONE,
+                recurrenceDays = "",
+                reminderOffsetMinutes = 0,
+                completedAt = null,
+                sortOrder = SortOrder.forNewTask(createdAt),
+                spawnedFrom = null,
+                createdAt = createdAt,
+                updatedAt = createdAt,
+                dueAllDay = false,
+                myDay = null,
+                estimatedMinutes = ((idx % 4) + 1) * 15,
+                recurrenceInterval = 1,
+                recurrenceMode = RecurrenceMode.SCHEDULE,
+                recurrenceUntil = null,
+                isDirty = true,
+                localVersion = 1
+            )
+        }
+        db.withTransaction {
+            taskDao.upsertAll(entities)
+        }
+        return entities.size
     }
 
     /** Sửa nội dung task. Trả false nếu task không còn (đã bị xóa ở nơi khác). */

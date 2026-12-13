@@ -33,8 +33,10 @@ import androidx.navigation.NavController
 import com.example.todoapplication.data.repository.CategoryRepository
 import com.example.todoapplication.data.repository.ThemeController
 import com.example.todoapplication.data.repository.ThemeMode
+import com.example.todoapplication.di.SchedulingMode
 import com.example.todoapplication.ui.components.rememberNotificationPermissionRequest
 import com.example.todoapplication.ui.navigation.Screen
+import com.example.todoapplication.ui.theme.NumericDisplayStyle
 import com.example.todoapplication.ui.theme.PriorityHighColor
 import com.example.todoapplication.ui.utils.WEEKDAY_SHORT
 import com.example.todoapplication.ui.utils.categoryLabel
@@ -68,6 +70,9 @@ fun SettingsScreen(
     val digestTime by settingsViewModel.digestTime.collectAsStateWithLifecycle()
     val weeklyReview by settingsViewModel.weeklyReviewEnabled.collectAsStateWithLifecycle()
     val allDayReminder by settingsViewModel.allDayReminderTime.collectAsStateWithLifecycle()
+    val schedulingMode by settingsViewModel.schedulingMode.collectAsStateWithLifecycle()
+    val pendingSyncCount by settingsViewModel.pendingSyncCount.collectAsStateWithLifecycle()
+    val isSyncing by settingsViewModel.isSyncing.collectAsStateWithLifecycle()
     val askNotificationPermission = rememberNotificationPermissionRequest()
     var confirmLogout by remember { mutableStateOf<SettingsEvent.ConfirmLogout?>(null) }
 
@@ -115,11 +120,10 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Header
+            // Header (Scaffold innerPadding đã gồm status bar)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -148,7 +152,6 @@ fun SettingsScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
-                        .navigationBarsPadding()
                         .imePadding(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
@@ -246,7 +249,7 @@ fun SettingsScreen(
                             IconButton(onClick = { settingsViewModel.setDailyGoal(state.dailyGoal - 1) }) {
                                 Icon(Icons.Default.Remove, contentDescription = "Giảm")
                             }
-                            Text("${state.dailyGoal}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("${state.dailyGoal}", style = NumericDisplayStyle.copy(fontSize = 18.sp), color = MaterialTheme.colorScheme.onSurface)
                             IconButton(onClick = { settingsViewModel.setDailyGoal(state.dailyGoal + 1) }) {
                                 Icon(Icons.Default.Add, contentDescription = "Tăng")
                             }
@@ -386,6 +389,110 @@ fun SettingsScreen(
                             value = allDayReminder,
                             onValueChange = settingsViewModel::setAllDayReminderTime
                         )
+                    }
+
+                    // Thực nghiệm A/B Testing (Baseline vs Proposed)
+                    SettingsSection(title = "🧪 Chế độ lập lịch & Đa luồng") {
+                        Text(
+                            "Chuyển nhanh giữa cấu hình Baseline (chưa tối ưu) và Proposed (Coalescing, Checkpointing, Adaptive Retry, limitedParallelism).",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(bottom = 10.dp)
+                        )
+                        val modeOptions = listOf(
+                            SchedulingMode.BASELINE to "Baseline (Cũ)",
+                            SchedulingMode.PROPOSED to "Proposed (Tối ưu)"
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            modeOptions.forEach { (mode, label) ->
+                                val selected = schedulingMode == mode
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            if (selected) primary else MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                        .clickable { settingsViewModel.setSchedulingMode(mode) }
+                                        .padding(vertical = 12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        label,
+                                        color = if (selected) MaterialTheme.colorScheme.onPrimary
+                                        else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+                        val busy = state.isBenchmarkRunning || isSyncing
+                        Text(
+                            text = "Task mẫu chưa đồng bộ: $pendingSyncCount" + if (busy) " · Đang chạy..." else "",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = { settingsViewModel.seedBenchmarkTasks(50) },
+                                enabled = !state.isBenchmarkRunning,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Tạo 50 task mẫu", fontSize = 12.sp)
+                            }
+                            Button(
+                                onClick = { settingsViewModel.triggerBenchmarkSync() },
+                                enabled = !state.isBenchmarkRunning,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text("Trigger Sync", fontSize = 12.sp)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { settingsViewModel.triggerBurstWorkManager(20) },
+                            enabled = !state.isBenchmarkRunning,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Trigger Burst WorkManager (20x)", fontSize = 12.sp)
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        OutlinedButton(
+                            onClick = { settingsViewModel.clearReminders() },
+                            enabled = !state.isBenchmarkRunning,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Dọn lịch Reminder (Giải phóng WorkManager)", fontSize = 12.sp)
+                        }
+                        state.benchmarkStatus?.let { statusText ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = statusText,
+                                color = MaterialTheme.colorScheme.primary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        if (state.baselinePushMs != null || state.proposedPushMs != null) {
+                            Spacer(Modifier.height(4.dp))
+                            val baseLabel = state.baselinePushMs?.let { "${it} ms" } ?: "--"
+                            val propLabel = state.proposedPushMs?.let { "${it} ms" } ?: "--"
+                            Text(
+                                text = "So sánh Push · Baseline: $baseLabel  |  Proposed: $propLabel",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp
+                            )
+                        }
                     }
 
                     // Tài khoản

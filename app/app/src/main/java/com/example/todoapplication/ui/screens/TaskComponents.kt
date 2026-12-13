@@ -208,16 +208,15 @@ fun TaskCard(
                             formatDueLabel(due, task.dueAllDay, today),
                             color,
                             if (isOverdue) StateOverdue.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
-                            icon = Icons.Default.DateRange
                         )
                     }
                     if (task.estimatedMinutes > 0) {
-                        MetaChip("⏱ ${formatDuration(task.estimatedMinutes)}", MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
+                        MetaChip(formatDuration(task.estimatedMinutes), MaterialTheme.colorScheme.onSurfaceVariant, MaterialTheme.colorScheme.surfaceVariant)
                     }
                     if (task.subtaskTotal > 0) {
                         val allDone = task.subtaskDone == task.subtaskTotal
                         MetaChip(
-                            "☑ ${task.subtaskDone}/${task.subtaskTotal}",
+                            "${task.subtaskDone}/${task.subtaskTotal}",
                             if (allDone) StateCompleted else MaterialTheme.colorScheme.onSurfaceVariant,
                             if (allDone) StateCompleted.copy(alpha = 0.13f) else MaterialTheme.colorScheme.surfaceVariant
                         )
@@ -335,7 +334,15 @@ fun SectionHeader(
     action: (@Composable () -> Unit)? = null
 ) {
     Row(modifier = modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "$title ($count)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = color, modifier = Modifier.weight(1f))
+        Text(
+            text = "$title ($count)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         action?.invoke()
     }
 }
@@ -357,7 +364,8 @@ fun SwipeToCompleteBox(onComplete: () -> Unit, content: @Composable () -> Unit) 
     }
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = true,
+        // Tạm khóa vuốt ngang khi đo thực nghiệm cuộn danh sách (đổi lại true để bật lại)
+        enableDismissFromStartToEnd = false,
         enableDismissFromEndToStart = false,
         backgroundContent = {
             Box(
@@ -387,7 +395,7 @@ fun SyncBanner(isOnline: Boolean, pendingSyncCount: Int, modifier: Modifier = Mo
         !isOnline && pendingSyncCount > 0 ->
             Icons.Outlined.CloudOff to "Đang offline — $pendingSyncCount thay đổi đã lưu trên máy, sẽ tự đồng bộ khi có mạng"
         !isOnline -> Icons.Outlined.CloudOff to "Đang offline — bạn vẫn thêm/sửa công việc bình thường"
-        pendingSyncCount > 0 -> Icons.Outlined.CloudUpload to "Đang đồng bộ $pendingSyncCount thay đổi…"
+        pendingSyncCount  >0 -> Icons.Outlined.CloudUpload to "Đang đồng bộ $pendingSyncCount thay đổi…"
         else -> return
     }
     Surface(shape = RoundedCornerShape(12.dp), color = StatePostponed.copy(alpha = 0.13f), modifier = modifier.fillMaxWidth()) {

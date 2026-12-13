@@ -11,12 +11,15 @@ import com.example.todoapplication.di.ServiceLocator
 import com.example.todoapplication.domain.WeeklyReview
 import com.example.todoapplication.domain.WeeklyReviewCalculator
 import com.example.todoapplication.domain.model.Task
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -34,7 +37,8 @@ class WeeklyReviewViewModel(
     repo: TaskRepository,
     prefs: LocalPrefs,
     private val clock: () -> Long = System::currentTimeMillis,
-    private val zone: () -> ZoneId = ZoneId::systemDefault
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
     private fun today() = Instant.ofEpochMilli(clock()).atZone(zone()).toLocalDate()
 
@@ -44,11 +48,18 @@ class WeeklyReviewViewModel(
         prefs.dailyGoal
     ) { completed, pending, goal ->
         WeeklyReviewCalculator.compute(completed, pending, today(), clock(), zone(), goal)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }.flowOn(computeDispatcher)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     companion object {
         val Factory = viewModelFactory {
-            initializer { WeeklyReviewViewModel(ServiceLocator.taskRepository, ServiceLocator.localPrefs) }
+            initializer {
+                WeeklyReviewViewModel(
+                    ServiceLocator.taskRepository,
+                    ServiceLocator.localPrefs,
+                    computeDispatcher = ServiceLocator.dispatchers.backgroundCompute
+                )
+            }
         }
     }
 }
@@ -56,7 +67,8 @@ class WeeklyReviewViewModel(
 /** Việc đã hoàn thành, gom theo ngày hoàn thành (mới nhất trước). */
 class HistoryViewModel(
     private val repo: TaskRepository,
-    private val zone: () -> ZoneId = ZoneId::systemDefault
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     val days: StateFlow<List<Pair<LocalDate, List<Task>>>?> = repo.observeCompletedHistory()
@@ -65,6 +77,7 @@ class HistoryViewModel(
                 .toList()
                 .sortedByDescending { it.first }
         }
+        .flowOn(computeDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     fun reopen(task: Task) {
@@ -73,7 +86,12 @@ class HistoryViewModel(
 
     companion object {
         val Factory = viewModelFactory {
-            initializer { HistoryViewModel(ServiceLocator.taskRepository) }
+            initializer {
+                HistoryViewModel(
+                    ServiceLocator.taskRepository,
+                    computeDispatcher = ServiceLocator.dispatchers.backgroundCompute
+                )
+            }
         }
     }
 }

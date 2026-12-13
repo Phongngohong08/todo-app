@@ -2,7 +2,6 @@ package com.example.todoapplication
 
 import android.content.Intent
 import android.os.Bundle
-import android.view.animation.DecelerateInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,6 +23,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.todoapplication.data.repository.SessionEvents
+import com.example.todoapplication.di.ExperimentConfig
 import com.example.todoapplication.di.ServiceLocator
 import com.example.todoapplication.ui.navigation.AppIntents
 import com.example.todoapplication.ui.navigation.PendingLink
@@ -44,22 +44,12 @@ class MainActivity : ComponentActivity() {
     private val pendingLink = MutableStateFlow<PendingLink?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // Màn khởi động: phải gọi TRƯỚC super.onCreate. Hệ thống hiện nền thương hiệu + icon có animation
-        // ngay khi bấm icon app (trước cả khi Compose vẽ khung hình đầu), rồi tự chuyển sang theme chính.
-        val splashScreen = installSplashScreen()
+        // Màn khởi động: phải gọi installSplashScreen() TRƯỚC super.onCreate để thư viện core-splashscreen
+        // chuyển theme từ Theme.TodoApplication.Starting sang postSplashScreenTheme (NoActionBar);
+        // nếu bỏ qua lệnh này, Activity giữ Theme.SplashScreen và hiện ActionBar "TaskFlow AI" ở đầu mọi màn.
+        installSplashScreen()
         super.onCreate(savedInstanceState)
-        splashScreen.setOnExitAnimationListener { splash ->
-            splash.iconView.animate()
-                .scaleX(1.2f).scaleY(1.2f)
-                .setDuration(SPLASH_EXIT_MS)
-                .start()
-            splash.view.animate()
-                .alpha(0f)
-                .setDuration(SPLASH_EXIT_MS)
-                .setInterpolator(DecelerateInterpolator())
-                .withEndAction { splash.remove() }
-                .start()
-        }
+        ExperimentConfig.applyIntentExtras(intent)
         // Chỉ xử lý Intent lúc mở lần đầu (không phải khi hệ thống tạo lại Activity sau xoay màn)
         if (savedInstanceState == null) pendingLink.value = PendingLink.from(intent)
 
@@ -147,6 +137,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        ExperimentConfig.applyIntentExtras(intent)
         pendingLink.value = PendingLink.from(intent)
     }
 
@@ -171,9 +162,5 @@ class MainActivity : ComponentActivity() {
                 else -> AppIntents.taskIdOf(target)?.let { nav.navigate(Screen.TaskDetail.createRoute(it)) }
             }
         }
-    }
-
-    private companion object {
-        const val SPLASH_EXIT_MS = 300L
     }
 }

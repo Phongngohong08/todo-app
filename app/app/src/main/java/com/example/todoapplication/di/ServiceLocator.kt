@@ -44,16 +44,23 @@ object ServiceLocator {
     val context: Context get() = appContext
 
     // ── Hạ tầng ──────────────────────────────────────────────────────────────
+    val dispatchers: DispatcherProvider by lazy { AdaptiveDispatcherProvider() }
     val sessionManager: SessionManager by lazy { SessionManager(appContext) }
     val apiService: ApiService by lazy { NetworkClient.getApiService(sessionManager) }
     val database: AppDatabase by lazy { AppDatabase.get(appContext) }
 
     // ── Đồng bộ ──────────────────────────────────────────────────────────────
     val connectivityObserver: ConnectivityObserver by lazy { ConnectivityObserver(appContext) }
-    private val syncScheduler: SyncScheduler by lazy { SyncScheduler(appContext) }
-    private val taskEffects: TaskEffects by lazy { TaskEffects(appContext, database, syncScheduler) }
+    val syncScheduler: SyncScheduler by lazy { SyncScheduler(appContext, database, dispatchers) }
+    private val taskEffects: TaskEffects by lazy { TaskEffects(appContext, database, syncScheduler, dispatchers) }
     val syncEngine: SyncEngine by lazy {
-        SyncEngine(database, apiService, currentUserId = { sessionManager.getUserId() }, listener = taskEffects)
+        SyncEngine(
+            db = database,
+            api = apiService,
+            currentUserId = { sessionManager.getUserId() },
+            listener = taskEffects,
+            dispatchers = dispatchers
+        )
     }
     val syncController: SyncController by lazy {
         SyncController(syncEngine, syncScheduler, connectivityObserver, database.syncStateDao())

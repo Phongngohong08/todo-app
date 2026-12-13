@@ -273,7 +273,8 @@ class TodayViewModel(
                     ServiceLocator.statsRepository,
                     ServiceLocator.syncController,
                     ServiceLocator.localPrefs,
-                    ServiceLocator.sessionManager
+                    ServiceLocator.sessionManager,
+                    computeDispatcher = ServiceLocator.dispatchers.backgroundCompute
                 )
             }
         }

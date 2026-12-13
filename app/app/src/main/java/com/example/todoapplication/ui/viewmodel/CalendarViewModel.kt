@@ -9,6 +9,7 @@ import com.example.todoapplication.di.ServiceLocator
 import com.example.todoapplication.domain.RecurrenceRules
 import com.example.todoapplication.domain.recurrenceSpec
 import com.example.todoapplication.domain.model.Task
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,12 +36,13 @@ data class CalendarUiState(
  */
 class CalendarViewModel(
     repo: TaskRepository,
-    private val zone: () -> ZoneId = ZoneId::systemDefault
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     val uiState: StateFlow<CalendarUiState> = repo.observeScheduled()
         .map { tasks -> CalendarUiState(isLoading = false, entriesByDay = buildEntries(tasks)) }
-        .flowOn(Dispatchers.Default)
+        .flowOn(computeDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CalendarUiState())
 
     private fun buildEntries(tasks: List<Task>): Map<String, List<CalendarEntry>> {
@@ -62,7 +64,6 @@ class CalendarViewModel(
         }
         return map
     }
-
     companion object {
         fun keyOf(year: Int, month0: Int, day: Int) = "%04d-%02d-%02d".format(year, month0 + 1, day)
 
@@ -70,7 +71,12 @@ class CalendarViewModel(
             Instant.ofEpochMilli(millis).atZone(zone).toLocalDate().toString()
 
         val Factory = viewModelFactory {
-            initializer { CalendarViewModel(ServiceLocator.taskRepository) }
+            initializer {
+                CalendarViewModel(
+                    ServiceLocator.taskRepository,
+                    computeDispatcher = ServiceLocator.dispatchers.backgroundCompute
+                )
+            }
         }
     }
 }

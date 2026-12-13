@@ -105,6 +105,31 @@ data class SyncStateEntity(
     val categoriesVersion: Int = 0
 )
 
+/**
+ * Checkpoint bền vững cho quá trình đồng bộ (một dòng duy nhất, id = 0).
+ * Lưu tiến độ theo lô (chunk) để tự phục hồi khi WorkManager bị Android OS ngắt ngang (`isStopped` / `onStopped`),
+ * đồng thời giữ trạng thái Adaptive Exponential Backoff + Jitter và mốc cooldown HTTP 429.
+ */
+@Entity(tableName = "sync_checkpoint")
+data class SyncCheckpointEntity(
+    @PrimaryKey val id: Int = 0,
+    val phase: String = PHASE_IDLE,
+    val lastProcessedTaskId: String? = null,
+    val processedCount: Int = 0,
+    val totalCount: Int = 0,
+    val consecutiveFailures: Int = 0,
+    val cooldownUntil: Long = 0L,
+    val lastStopReason: Int? = null,
+    val resyncRequested: Boolean = false,
+    val updatedAt: Long = 0L
+) {
+    companion object {
+        const val PHASE_IDLE = "IDLE"
+        const val PHASE_PUSH = "PUSH"
+        const val PHASE_PULL = "PULL"
+    }
+}
+
 /** Kết quả truy vấn: task kèm tiến độ checklist (đếm bằng subquery ngay trong SQL). */
 data class TaskWithProgress(
     @Embedded val task: TaskEntity,

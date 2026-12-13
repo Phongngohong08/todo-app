@@ -107,22 +107,32 @@ object DigestScheduler {
     private const val WEEKLY = "weekly_review"
     private val WEEKLY_TIME: LocalTime = LocalTime.of(19, 0)
 
-    /** Gọi khi mở app, sau đăng nhập, và khi đổi cài đặt — REPLACE nên gọi nhiều lần vẫn chỉ có một lịch. */
-    fun scheduleAll(context: Context) {
-        scheduleDaily(context)
-        scheduleWeekly(context)
+    /** Gọi khi mở app, sau đăng nhập, và khi đổi cài đặt. */
+    fun scheduleAll(context: Context, policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE) {
+        scheduleDaily(context, policy = policy)
+        scheduleWeekly(context, policy = policy)
     }
 
-    fun scheduleDaily(context: Context, fromWorker: Boolean = false) {
+    fun scheduleDaily(
+        context: Context,
+        fromWorker: Boolean = false,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE
+    ) {
         val prefs = ServiceLocator.localPrefs
         if (!prefs.digestEnabled.value) return cancel(context, DAILY)
         val time = runCatching { LocalTime.parse(prefs.digestTime.value) }.getOrDefault(LocalTime.of(7, 30))
-        enqueue(context, DAILY, DigestWorker.KIND_DAILY, nextDaily(LocalDateTime.now(), time), fromWorker)
+        val effectivePolicy = if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE else policy
+        enqueue(context, DAILY, DigestWorker.KIND_DAILY, nextDaily(LocalDateTime.now(), time), effectivePolicy)
     }
 
-    fun scheduleWeekly(context: Context, fromWorker: Boolean = false) {
+    fun scheduleWeekly(
+        context: Context,
+        fromWorker: Boolean = false,
+        policy: ExistingWorkPolicy = ExistingWorkPolicy.REPLACE
+    ) {
         if (!ServiceLocator.localPrefs.weeklyReviewEnabled.value) return cancel(context, WEEKLY)
-        enqueue(context, WEEKLY, DigestWorker.KIND_WEEKLY, nextWeekly(LocalDateTime.now()), fromWorker)
+        val effectivePolicy = if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE else policy
+        enqueue(context, WEEKLY, DigestWorker.KIND_WEEKLY, nextWeekly(LocalDateTime.now()), effectivePolicy)
     }
 
     /** Lần kế tiếp của [time] hằng ngày (hôm nay nếu chưa tới giờ, không thì ngày mai). */
@@ -137,19 +147,20 @@ object DigestScheduler {
         return if (sunday.isAfter(now)) sunday else sunday.plusWeeks(1)
     }
 
-    /**
-     * [fromWorker]: gọi từ chính DigestWorker đang chạy → APPEND_OR_REPLACE (REPLACE sẽ hủy luôn worker hiện tại).
-     */
-    private fun enqueue(context: Context, name: String, kind: String, at: LocalDateTime, fromWorker: Boolean) {
+    private fun enqueue(
+        context: Context,
+        name: String,
+        kind: String,
+        at: LocalDateTime,
+        policy: ExistingWorkPolicy
+    ) {
         val delay = java.time.Duration.between(LocalDateTime.now(), at).toMillis().coerceAtLeast(0)
         val work = OneTimeWorkRequestBuilder<DigestWorker>()
             .setInitialDelay(delay, TimeUnit.MILLISECONDS)
             .setInputData(workDataOf(DigestWorker.KEY_KIND to kind))
             .addTag(TAG)
             .build()
-        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(
-            name, if (fromWorker) ExistingWorkPolicy.APPEND_OR_REPLACE else ExistingWorkPolicy.REPLACE, work
-        )
+        WorkManager.getInstance(context.applicationContext).enqueueUniqueWork(name, policy, work)
     }
 
     private fun cancel(context: Context, name: String) {

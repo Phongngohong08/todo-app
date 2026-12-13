@@ -23,9 +23,10 @@ import androidx.room.RoomDatabase
         SubtaskEntity::class,
         CategoryEntity::class,
         ChatMessageEntity::class,
-        SyncStateEntity::class
+        SyncStateEntity::class,
+        SyncCheckpointEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -34,6 +35,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun chatDao(): ChatDao
     abstract fun syncStateDao(): SyncStateDao
+    abstract fun syncCheckpointDao(): SyncCheckpointDao
 
     companion object {
         const val NAME = "todo_local.db"
@@ -44,10 +46,7 @@ abstract class AppDatabase : RoomDatabase() {
         fun get(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, NAME)
-                    .addMigrations(MIGRATION_4_5, MIGRATION_5_6)
-                    // Chỉ các schema cũ (1-3, trước khi export schema) mới được xóa-tạo lại.
-                    .fallbackToDestructiveMigrationFrom(true, 1, 2, 3)
-                    .fallbackToDestructiveMigrationOnDowngrade(true)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build().also { INSTANCE = it }
             }
         }

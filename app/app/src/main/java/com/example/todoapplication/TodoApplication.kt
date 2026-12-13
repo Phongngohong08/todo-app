@@ -1,13 +1,14 @@
 package com.example.todoapplication
 
 import android.app.Application
+import androidx.work.ExistingWorkPolicy
 import com.example.todoapplication.data.repository.ThemeController
 import com.example.todoapplication.data.notifications.DigestScheduler
 import com.example.todoapplication.data.notifications.FocusSession
 import com.example.todoapplication.data.notifications.Notifications
+import com.example.todoapplication.di.ExperimentConfig
 import com.example.todoapplication.di.ServiceLocator
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
@@ -20,16 +21,23 @@ import kotlinx.coroutines.launch
 class TodoApplication : Application() {
 
     /** Scope sống cùng tiến trình, cho các việc không thuộc về màn hình nào. */
-    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private lateinit var appScope: CoroutineScope
 
     override fun onCreate() {
         super.onCreate()
+        ExperimentConfig.init(this)
         ServiceLocator.init(this)
+        appScope = CoroutineScope(SupervisorJob() + ServiceLocator.dispatchers.backgroundCompute)
         ThemeController.init(this)
         Notifications.ensureChannels(this)
         FocusSession.init(this)
-        // Tóm tắt buổi sáng + tổng kết tuần (worker tự bỏ qua khi chưa đăng nhập). REPLACE → gọi mỗi lần mở app vẫn an toàn.
-        DigestScheduler.scheduleAll(this)
+        // Ở PROPOSED: dùng KEEP khi khởi động để không vô tình hủy lượt digest đang đến hạn nếu OS dựng app để chạy DigestWorker
+        val digestPolicy = if (ExperimentConfig.useCoalescingAndMicroBatching) {
+            ExistingWorkPolicy.KEEP
+        } else {
+            ExistingWorkPolicy.REPLACE
+        }
+        DigestScheduler.scheduleAll(this, digestPolicy)
 
         if (ServiceLocator.sessionManager.isLoggedIn()) {
             ServiceLocator.syncController.start()

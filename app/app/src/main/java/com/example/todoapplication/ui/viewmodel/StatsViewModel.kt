@@ -15,6 +15,7 @@ import com.example.todoapplication.domain.GoalProgress
 import com.example.todoapplication.domain.RecurrenceRules
 import com.example.todoapplication.domain.StatsCalculator
 import com.example.todoapplication.domain.model.StatsSummary
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -57,7 +58,8 @@ class StatsViewModel(
     repo: StatsRepository,
     private val aiRepository: AiRepository,
     localPrefs: LocalPrefs,
-    private val zone: () -> ZoneId = ZoneId::systemDefault
+    private val zone: () -> ZoneId = ZoneId::systemDefault,
+    computeDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) : ViewModel() {
 
     private data class ChartData(val weekly: List<Int>, val yearly: Map<String, Int>, val goal: GoalProgress)
@@ -76,7 +78,7 @@ class StatsViewModel(
             yearly = StatsCalculator.yearly(times, today.year, zone()),
             goal = GoalCalculator.progress(times, goal, RecurrenceRules.parseWeekdays(daysOff), today, zone())
         )
-    }.flowOn(Dispatchers.Default)
+    }.flowOn(computeDispatcher)
 
     private val memoryState = MutableStateFlow(MemoryState())
 
@@ -149,7 +151,14 @@ class StatsViewModel(
 
     companion object {
         val Factory = viewModelFactory {
-            initializer { StatsViewModel(ServiceLocator.statsRepository, ServiceLocator.aiRepository, ServiceLocator.localPrefs) }
+            initializer {
+                StatsViewModel(
+                    ServiceLocator.statsRepository,
+                    ServiceLocator.aiRepository,
+                    ServiceLocator.localPrefs,
+                    computeDispatcher = ServiceLocator.dispatchers.backgroundCompute
+                )
+            }
         }
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -58,7 +59,7 @@ fun AppBottomBar(navController: NavController, activeTab: Int) {
                 items.forEachIndexed { index, item ->
                     val selected = activeTab == index
                     Box(
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(if (selected) 1.35f else 0.88f),
                         contentAlignment = Alignment.Center
                     ) {
                         if (selected) {
@@ -85,7 +86,10 @@ fun AppBottomBar(navController: NavController, activeTab: Int) {
                                         color = MaterialTheme.colorScheme.primary,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 11.sp,
-                                        maxLines = 1
+                                        lineHeight = 14.sp,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }

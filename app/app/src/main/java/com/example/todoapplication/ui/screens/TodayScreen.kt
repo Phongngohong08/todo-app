@@ -102,7 +102,7 @@ fun TodayScreen(
     ) { padding ->
         LazyColumn(
             modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = padding.calculateBottomPadding() + 80.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = padding.calculateBottomPadding() + 80.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             item(key = "header") {
@@ -248,7 +248,7 @@ private fun TodayHeader(state: TodayUiState, onCoach: () -> Unit) {
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp
                     )
-                    Text(greeting(state.userName), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 21.sp)
+                    Text(greeting(state.userName), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 27.sp)
                 }
                 IconButton(onClick = onCoach, modifier = Modifier.size(40.dp)) {
                     Icon(Icons.Default.SmartToy, contentDescription = "AI Coach", tint = Color.White)
@@ -284,7 +284,7 @@ private fun GoalRow(goal: GoalProgress) {
                 trackColor = Color.White.copy(alpha = 0.25f),
                 strokeWidth = 5.dp
             )
-            Text("${goal.doneToday}/${goal.goal}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            Text("${goal.doneToday}/${goal.goal}", style = NumericDisplayStyle.copy(fontSize = 13.sp), color = Color.White)
         }
         Spacer(Modifier.width(14.dp))
         Column {
@@ -336,7 +336,7 @@ private fun FocusMiniBar(state: FocusSession.State, onClick: () -> Unit) {
             }
             Text(
                 if (remaining > 0) "%02d:%02d".format(remaining / 60, remaining % 60) else "Hết giờ",
-                fontWeight = FontWeight.Bold,
+                style = NumericDisplayStyle.copy(fontSize = 14.sp),
                 color = MaterialTheme.colorScheme.tertiary
             )
         }

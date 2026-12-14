@@ -25,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -35,6 +36,7 @@ import com.example.todoapplication.data.repository.ThemeController
 import com.example.todoapplication.data.repository.ThemeMode
 import com.example.todoapplication.ui.components.rememberNotificationPermissionRequest
 import com.example.todoapplication.ui.navigation.Screen
+import com.example.todoapplication.ui.theme.NumericDisplayStyle
 import com.example.todoapplication.ui.theme.PriorityHighColor
 import com.example.todoapplication.ui.utils.WEEKDAY_SHORT
 import com.example.todoapplication.ui.utils.categoryLabel
@@ -115,11 +117,10 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Header
+            // Header (Scaffold innerPadding đã bao gồm status bar)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -148,7 +149,6 @@ fun SettingsScreen(
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = 20.dp)
-                        .navigationBarsPadding()
                         .imePadding(),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
@@ -183,7 +183,9 @@ fun SettingsScreen(
                                         color = if (selected) MaterialTheme.colorScheme.onPrimary
                                                 else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                                        fontSize = 13.sp
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -246,7 +248,7 @@ fun SettingsScreen(
                             IconButton(onClick = { settingsViewModel.setDailyGoal(state.dailyGoal - 1) }) {
                                 Icon(Icons.Default.Remove, contentDescription = "Giảm")
                             }
-                            Text("${state.dailyGoal}", fontWeight = FontWeight.Bold, fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurface)
+                            Text("${state.dailyGoal}", style = NumericDisplayStyle.copy(fontSize = 18.sp), color = MaterialTheme.colorScheme.onSurface)
                             IconButton(onClick = { settingsViewModel.setDailyGoal(state.dailyGoal + 1) }) {
                                 Icon(Icons.Default.Add, contentDescription = "Tăng")
                             }
@@ -265,7 +267,7 @@ fun SettingsScreen(
                                         .clickable { settingsViewModel.toggleDayOff(code) },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(label, fontSize = 11.sp, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(label, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal, color = if (sel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

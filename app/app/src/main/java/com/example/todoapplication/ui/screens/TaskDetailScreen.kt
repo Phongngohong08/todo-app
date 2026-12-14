@@ -445,7 +445,7 @@ fun TaskDetailScreen(
                         IconButton(onClick = { recurrenceInterval = (recurrenceInterval - 1).coerceAtLeast(1) }) {
                             Icon(Icons.Default.Remove, contentDescription = "Giảm")
                         }
-                        Text("$recurrenceInterval", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = MaterialTheme.colorScheme.onSurface)
+                        Text("$recurrenceInterval", style = NumericDisplayStyle.copy(fontSize = 16.sp), color = MaterialTheme.colorScheme.onSurface)
                         IconButton(onClick = { recurrenceInterval = (recurrenceInterval + 1).coerceAtMost(RecurrenceRules.MAX_INTERVAL) }) {
                             Icon(Icons.Default.Add, contentDescription = "Tăng")
                         }
@@ -469,7 +469,7 @@ fun TaskDetailScreen(
                                         },
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(label, fontSize = 11.sp, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal, color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(label, fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1, softWrap = false, fontWeight = if (isSel) FontWeight.Bold else FontWeight.Normal, color = if (isSel) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }

@@ -17,6 +17,7 @@ import androidx.navigation.NavController
 import com.example.todoapplication.data.notifications.FocusSession
 import com.example.todoapplication.di.ServiceLocator
 import com.example.todoapplication.ui.components.rememberNotificationPermissionRequest
+import com.example.todoapplication.ui.theme.NumericDisplayStyle
 import com.example.todoapplication.ui.theme.StateCompleted
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.flowOf
@@ -72,7 +73,7 @@ fun FocusScreen(navController: NavController, taskId: String?) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp)
         ) {
-            Text(title, fontSize = 20.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, fontSize = 20.sp, lineHeight = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurface)
 
             val remaining = active?.remainingMillis(now) ?: FocusSession.FOCUS_MINUTES * 60_000L
             val progress = active?.progress(now) ?: 0f
@@ -87,7 +88,7 @@ fun FocusScreen(navController: NavController, taskId: String?) {
                 )
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val secs = remaining / 1000
-                    Text("%02d:%02d".format(secs / 60, secs % 60), fontSize = 44.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                    Text("%02d:%02d".format(secs / 60, secs % 60), style = NumericDisplayStyle.copy(fontSize = 44.sp, lineHeight = 50.sp), color = MaterialTheme.colorScheme.onSurface)
                     Text(
                         when {
                             active == null -> "Sẵn sàng"

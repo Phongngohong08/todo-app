@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -25,7 +24,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavController
 import com.example.todoapplication.ui.components.AppTextField
-import com.example.todoapplication.ui.components.AppLogo
 import com.example.todoapplication.ui.navigation.Screen
 import com.example.todoapplication.ui.viewmodel.AuthEvent
 import com.example.todoapplication.ui.viewmodel.RegisterViewModel
@@ -66,151 +64,112 @@ fun RegisterScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Brush.verticalGradient(listOf(tertiary, MaterialTheme.colorScheme.primaryContainer)))
+            .background(bgColor)
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .imePadding(),
+        contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
+                .padding(horizontal = 28.dp, vertical = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Hero section
+            Text(
+                "Tạo tài khoản",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Text(
+                "Điền thông tin để bắt đầu ✨",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodyMedium
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            AppTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = "Họ và tên",
+                modifier = Modifier.fillMaxWidth()
+            )
+            AppTextField(
+                value = email,
+                onValueChange = { email = it },
+                label = "Email",
+                keyboardType = KeyboardType.Email,
+                modifier = Modifier.fillMaxWidth()
+            )
+            AppTextField(
+                value = password,
+                onValueChange = { password = it },
+                label = "Mật khẩu (ít nhất 6 ký tự)",
+                keyboardType = KeyboardType.Password,
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            Spacer(Modifier.height(4.dp))
+
+            // Gradient button
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
-                    .statusBarsPadding(),
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(
+                        if (!isLoading) Brush.horizontalGradient(listOf(tertiary, primary))
+                        else Brush.horizontalGradient(listOf(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
+                        ))
+                    )
+                    .clickable(enabled = !isLoading) {
+                        if (password.isNotBlank() && password.length < 6) {
+                            Toast.makeText(context, "Mật khẩu phải dài ít nhất 6 ký tự", Toast.LENGTH_SHORT).show()
+                            return@clickable
+                        }
+                        registerViewModel.register(name, email, password)
+                    },
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    AppLogo(size = 88.dp)
-                    Spacer(Modifier.height(20.dp))
-                    Text(
-                        "Bắt đầu hành trình",
-                        fontSize = 28.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
+                if (isLoading) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp
                     )
+                } else {
                     Text(
-                        "Quản lý công việc thông minh hơn",
-                        color = Color.White.copy(alpha = 0.85f),
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(top = 8.dp)
+                        "Tạo tài khoản",
+                        color = Color.White,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 16.sp
                     )
                 }
             }
 
-            // Form sheet
-            Surface(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
-                color = bgColor
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 28.dp, vertical = 32.dp)
-                        .navigationBarsPadding()
-                        .imePadding(),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
+                Text(
+                    "Đã có tài khoản? ",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                TextButton(onClick = { navController.navigate(Screen.Login.route) }) {
                     Text(
-                        "Tạo tài khoản",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onBackground
-                    )
-                    Text(
-                        "Điền thông tin để bắt đầu ✨",
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        "Đăng nhập",
+                        color = primary,
+                        fontWeight = FontWeight.SemiBold,
                         style = MaterialTheme.typography.bodyMedium
                     )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    AppTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = "Họ và tên",
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    AppTextField(
-                        value = email,
-                        onValueChange = { email = it },
-                        label = "Email",
-                        keyboardType = KeyboardType.Email,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    AppTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = "Mật khẩu (ít nhất 6 ký tự)",
-                        keyboardType = KeyboardType.Password,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    Spacer(Modifier.height(4.dp))
-
-                    // Gradient button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(
-                                if (!isLoading) Brush.horizontalGradient(listOf(tertiary, primary))
-                                else Brush.horizontalGradient(listOf(
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)
-                                ))
-                            )
-                            .clickable(enabled = !isLoading) {
-                                if (password.isNotBlank() && password.length < 6) {
-                                    Toast.makeText(context, "Mật khẩu phải dài ít nhất 6 ký tự", Toast.LENGTH_SHORT).show()
-                                    return@clickable
-                                }
-                                registerViewModel.register(name, email, password)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (isLoading) {
-                            CircularProgressIndicator(
-                                color = Color.White,
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Text(
-                                "Tạo tài khoản",
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp
-                            )
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.Center,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Đã có tài khoản? ",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                        TextButton(onClick = { navController.navigate(Screen.Login.route) }) {
-                            Text(
-                                "Đăng nhập",
-                                color = primary,
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
                 }
             }
         }

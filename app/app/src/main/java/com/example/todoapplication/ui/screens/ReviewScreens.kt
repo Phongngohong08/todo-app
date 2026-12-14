@@ -29,6 +29,7 @@ import com.example.todoapplication.domain.model.Task
 import com.example.todoapplication.ui.components.EmptyState
 import com.example.todoapplication.ui.components.LoadingState
 import com.example.todoapplication.ui.navigation.Screen
+import com.example.todoapplication.ui.theme.NumericDisplayStyle
 import com.example.todoapplication.ui.theme.PriorityHighColor
 import com.example.todoapplication.ui.theme.StateCompleted
 import com.example.todoapplication.ui.theme.StateOverdue
@@ -150,7 +151,7 @@ fun WeeklyReviewScreen(navController: NavController, viewModel: WeeklyReviewView
 @Composable
 private fun ReviewHeadline(r: WeeklyReview) {
     ReviewCard(null) {
-        Text("${r.completed} việc hoàn thành", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = MaterialTheme.colorScheme.onSurface)
+        Text("${r.completed} việc hoàn thành", style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp, lineHeight = 30.sp), color = MaterialTheme.colorScheme.onSurface)
         val change = r.changePercent
         Text(
             when {
@@ -200,7 +201,7 @@ private fun WeekBars(r: WeeklyReview) {
 private fun ReviewStat(label: String, value: String, modifier: Modifier, color: androidx.compose.ui.graphics.Color? = null) {
     Surface(shape = RoundedCornerShape(14.dp), color = MaterialTheme.colorScheme.surface, shadowElevation = 1.dp, modifier = modifier) {
         Column(Modifier.padding(12.dp)) {
-            Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = color ?: MaterialTheme.colorScheme.onSurface)
+            Text(value, style = NumericDisplayStyle.copy(fontSize = 20.sp, lineHeight = 24.sp), color = color ?: MaterialTheme.colorScheme.onSurface)
             Text(label, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -28,6 +29,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
@@ -85,12 +87,11 @@ fun StatsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Header with gear icon
+            // Header with gear icon (Scaffold innerPadding đã bao gồm status bar)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -128,7 +129,7 @@ fun StatsScreen(
                                     else Color.Transparent
                                 )
                                 .clickable { selectedTab = index }
-                                .padding(vertical = 10.dp),
+                                .padding(horizontal = 4.dp, vertical = 10.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
@@ -136,7 +137,9 @@ fun StatsScreen(
                                 color = if (selectedTab == index) MaterialTheme.colorScheme.onPrimary
                                         else MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = if (selectedTab == index) FontWeight.SemiBold else FontWeight.Normal,
-                                fontSize = 13.sp
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -166,7 +169,7 @@ fun StatsScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -220,25 +223,28 @@ fun StatsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 20.dp),
-                                        horizontalArrangement = Arrangement.SpaceEvenly
+                                            .padding(horizontal = 8.dp, vertical = 20.dp),
+                                        verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         BigMetric(
                                             value = "${statsSummary?.completedTasks ?: 0}",
                                             label = "Hoàn thành",
-                                            color = StateCompleted
+                                            color = StateCompleted,
+                                            modifier = Modifier.weight(1f)
                                         )
                                         VerticalDivider()
                                         BigMetric(
                                             value = "${statsSummary?.pendingTasks ?: 0}",
                                             label = "Đang chờ",
-                                            color = primary
+                                            color = primary,
+                                            modifier = Modifier.weight(1f)
                                         )
                                         VerticalDivider()
                                         BigMetric(
                                             value = "${state.perfectDays}",
-                                            label = "Ngày đạt mục tiêu",
-                                            color = tertiary
+                                            label = "Đạt mục tiêu",
+                                            color = tertiary,
+                                            modifier = Modifier.weight(1f)
                                         )
                                     }
                                 }
@@ -353,7 +359,7 @@ fun StatsScreen(
                         }
                     } else {
                         LazyColumn(
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 20.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -521,21 +527,22 @@ private fun WeeklyProductivityChart(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 20.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
     ) {
         // Summary chips
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(bottom = 16.dp)) {
             Surface(shape = RoundedCornerShape(12.dp), color = primaryColor.copy(alpha = 0.1f)) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("$totalCompleted", color = primaryColor, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-                    Text("Hoàn thành tuần", color = primaryColor.copy(alpha = 0.7f), fontSize = 10.sp)
+                    Text("$totalCompleted", style = NumericDisplayStyle.copy(fontSize = 22.sp, lineHeight = 28.sp), color = primaryColor)
+                    Text("Hoàn thành tuần", color = primaryColor.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
                 }
             }
             if (bestDay >= 0 && weeklyData[bestDay] > 0) {
                 Surface(shape = RoundedCornerShape(12.dp), color = tertiaryColor.copy(alpha = 0.1f)) {
                     Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(last7Days.getOrElse(bestDay) { "?" }, color = tertiaryColor, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp)
-                        Text("Ngày năng suất nhất", color = tertiaryColor.copy(alpha = 0.7f), fontSize = 10.sp)
+                        Text(last7Days.getOrElse(bestDay) { "?" }, color = tertiaryColor, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 28.sp)
+                        Text("Ngày năng suất nhất", color = tertiaryColor.copy(alpha = 0.7f), fontSize = 11.sp, maxLines = 1)
                     }
                 }
             }
@@ -627,7 +634,7 @@ private fun WeeklyProductivityChart(
                     .padding(vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(dayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, modifier = Modifier.width(26.dp))
+                Text(dayLabel, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(30.dp))
                 Spacer(Modifier.width(8.dp))
                 Box(modifier = Modifier.weight(1f).height(8.dp).clip(RoundedCornerShape(4.dp)).background(MaterialTheme.colorScheme.surfaceVariant)) {
                     if (fraction > 0f) {
@@ -640,7 +647,7 @@ private fun WeeklyProductivityChart(
                     }
                 }
                 Spacer(Modifier.width(8.dp))
-                Text("$count", color = if (count > 0) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(18.dp), textAlign = TextAlign.End)
+                Text("$count", style = NumericDisplayStyle.copy(fontSize = 12.sp), color = if (count > 0) primaryColor else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, modifier = Modifier.width(24.dp), textAlign = TextAlign.End)
             }
         }
     }
@@ -652,8 +659,9 @@ private data class DayCell(val month: Int, val dom: Int, val count: Int, val inY
 @Composable
 private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modifier = Modifier) {
     val year = remember { Calendar.getInstance().get(Calendar.YEAR) }
-    val cell = 12.dp
-    val gap = 3.dp
+    val cell = 16.dp
+    val gap = 4.dp
+    val monthHeaderHeight = 22.dp
     val maxV = (data.values.maxOrNull() ?: 1).coerceAtLeast(1)
     val emptyColor = MaterialTheme.colorScheme.surfaceVariant
 
@@ -678,32 +686,66 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
 
     val dayLabels = listOf("CN", "T2", "T3", "T4", "T5", "T6", "T7")
     val monthShort = listOf("Th1", "Th2", "Th3", "Th4", "Th5", "Th6", "Th7", "Th8", "Th9", "Th10", "Th11", "Th12")
-    var lastMonth = -1
+    val weekMonthLabels = remember(weeks) {
+        var lastMonth = -1
+        weeks.map { week ->
+            val firstInYear = week.firstOrNull { it.inYear && it.dom <= 7 }
+            if (firstInYear != null && firstInYear.month != lastMonth) {
+                lastMonth = firstInYear.month
+                monthShort[firstInYear.month]
+            } else ""
+        }
+    }
 
     Column(modifier) {
         Row {
-            // Cột nhãn thứ (cố định bên trái)
-            Column(verticalArrangement = Arrangement.spacedBy(gap)) {
-                Spacer(Modifier.height(14.dp)) // chừa chỗ cho hàng nhãn tháng
+            // Cột nhãn thứ (cố định bên trái, đủ rộng cho Nexa Pro không bị cắt chữ)
+            Column(
+                modifier = Modifier.widthIn(min = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                Spacer(Modifier.height(monthHeaderHeight)) // chừa chỗ khớp hàng nhãn tháng
                 dayLabels.forEach { d ->
                     Box(modifier = Modifier.height(cell), contentAlignment = Alignment.CenterStart) {
-                        Text(d, fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            d,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            softWrap = false,
+                            maxLines = 1,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.wrapContentHeight(unbounded = true)
+                        )
                     }
                 }
             }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
             // Lưới tuần (cuộn ngang)
-            Column(modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                // Hàng nhãn tháng
-                Row {
-                    weeks.forEach { week ->
-                        val firstInYear = week.firstOrNull { it.inYear && it.dom <= 7 }
-                        val label = if (firstInYear != null && firstInYear.month != lastMonth) {
-                            lastMonth = firstInYear.month
-                            monthShort[firstInYear.month]
-                        } else ""
-                        Box(modifier = Modifier.width(cell + gap).height(14.dp)) {
-                            if (label.isNotEmpty()) Text(label, fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState())
+                    .padding(end = 20.dp),
+                verticalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                // Hàng nhãn tháng (unbounded width để "Th10", "Th11", "Th12" hiển thị đầy đủ)
+                Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                    weekMonthLabels.forEach { label ->
+                        Box(
+                            modifier = Modifier.width(cell).height(monthHeaderHeight),
+                            contentAlignment = Alignment.BottomStart
+                        ) {
+                            if (label.isNotEmpty()) {
+                                Text(
+                                    label,
+                                    fontSize = 10.sp,
+                                    lineHeight = 14.sp,
+                                    softWrap = false,
+                                    maxLines = 1,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.wrapContentWidth(align = Alignment.Start, unbounded = true)
+                                )
+                            }
                         }
                     }
                 }
@@ -720,7 +762,7 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
                                 Box(
                                     modifier = Modifier
                                         .size(cell)
-                                        .clip(RoundedCornerShape(3.dp))
+                                        .clip(RoundedCornerShape(4.dp))
                                         .background(color)
                                 )
                             }
@@ -729,25 +771,33 @@ private fun YearHeatmap(data: Map<String, Int>, baseColor: Color, modifier: Modi
                 }
             }
         }
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         // Chú thích
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Ít", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Spacer(Modifier.width(4.dp))
+            Text("Ít", fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(6.dp))
             listOf(0.35f, 0.55f, 0.75f, 1f).forEach { a ->
-                Box(modifier = Modifier.size(11.dp).clip(RoundedCornerShape(3.dp)).background(baseColor.copy(alpha = a)))
-                Spacer(Modifier.width(3.dp))
+                Box(modifier = Modifier.size(12.dp).clip(RoundedCornerShape(3.dp)).background(baseColor.copy(alpha = a)))
+                Spacer(Modifier.width(4.dp))
             }
-            Text("Nhiều", fontSize = 9.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Nhiều", fontSize = 11.sp, lineHeight = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
-private fun BigMetric(value: String, label: String, color: Color) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(value, color = color, fontWeight = FontWeight.ExtraBold, fontSize = 30.sp)
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp, modifier = Modifier.padding(top = 4.dp))
+private fun BigMetric(value: String, label: String, color: Color, modifier: Modifier = Modifier) {
+    Column(modifier = modifier.padding(horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = NumericDisplayStyle.copy(fontSize = 28.sp, lineHeight = 34.sp), color = color, maxLines = 1)
+        Text(
+            label,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 11.sp,
+            lineHeight = 14.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 
@@ -777,7 +827,7 @@ private fun GoalCard(goal: com.example.todoapplication.domain.GoalProgress, onEd
                     strokeWidth = 6.dp,
                     trackColor = MaterialTheme.colorScheme.surfaceVariant
                 )
-                Text("${goal.doneToday}/${goal.goal}", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text("${goal.doneToday}/${goal.goal}", style = NumericDisplayStyle.copy(fontSize = 14.sp), color = MaterialTheme.colorScheme.onSurface)
             }
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {

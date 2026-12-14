@@ -243,7 +243,7 @@ private fun MetaChip(text: String, color: Color, container: Color, icon: android
                 Icon(icon, contentDescription = null, modifier = Modifier.size(11.dp), tint = color)
                 Spacer(Modifier.width(4.dp))
             }
-            Text(text, color = color, fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            Text(text, color = color, fontSize = 11.sp, lineHeight = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -335,7 +335,16 @@ fun SectionHeader(
     action: (@Composable () -> Unit)? = null
 ) {
     Row(modifier = modifier.fillMaxWidth().padding(start = 4.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = "$title ($count)", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = color, modifier = Modifier.weight(1f))
+        Text(
+            text = "$title ($count)",
+            fontWeight = FontWeight.Bold,
+            fontSize = 15.sp,
+            lineHeight = 20.sp,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
         action?.invoke()
     }
 }
@@ -409,8 +418,10 @@ fun StatusFilterChip(text: String, selected: Boolean, onClick: () -> Unit) {
         Text(
             text = text,
             fontSize = 12.sp,
+            lineHeight = 16.sp,
             fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
+            softWrap = false,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         )
     }

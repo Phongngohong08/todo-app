@@ -1,13 +1,12 @@
 package com.example.todoapplication.ui.screens
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,6 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -141,8 +141,8 @@ fun TaskListScreen(
                 state = lazyListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
-                    top = 16.dp,
-                    bottom = innerPadding.calculateBottomPadding() + 8.dp,
+                    top = 12.dp,
+                    bottom = innerPadding.calculateBottomPadding() + 80.dp,
                     start = 16.dp,
                     end = 16.dp
                 ),
@@ -178,42 +178,38 @@ fun TaskListScreen(
                 }
 
                 item(key = "filters", contentType = "filters") {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        // Bộ lọc thông minh
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            SmartFilter.entries.forEach { f ->
-                                StatusFilterChip(
-                                    text = f.label,
-                                    selected = state.smartFilter == f,
-                                    onClick = { taskListViewModel.setSmartFilter(f) }
-                                )
-                            }
+                    // Gộp Bộ lọc thông minh & Danh mục trên cùng 1 hàng cuộn ngang
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(SmartFilter.entries, key = { "sf-${it.name}" }) { f ->
+                            StatusFilterChip(
+                                text = f.label,
+                                selected = state.smartFilter == f,
+                                onClick = { taskListViewModel.setSmartFilter(f) }
+                            )
                         }
-                        // Danh mục
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            (listOf(ALL_CATEGORIES) + state.categories).forEach { filterName ->
-                                StatusFilterChip(
-                                    text = if (filterName == ALL_CATEGORIES) "Mọi danh mục" else categoryLabel(filterName),
-                                    selected = state.selectedCategory == filterName,
-                                    onClick = { taskListViewModel.setCategory(filterName) }
-                                )
-                            }
+                        item(key = "filter-divider") {
+                            Box(
+                                modifier = Modifier
+                                    .width(1.dp)
+                                    .height(20.dp)
+                                    .background(MaterialTheme.colorScheme.outlineVariant)
+                            )
+                        }
+                        items(listOf(ALL_CATEGORIES) + state.categories, key = { "cat-$it" }) { filterName ->
+                            StatusFilterChip(
+                                text = if (filterName == ALL_CATEGORIES) "Mọi danh mục" else categoryLabel(filterName),
+                                selected = state.selectedCategory == filterName,
+                                onClick = { taskListViewModel.setCategory(filterName) }
+                            )
                         }
                     }
                 }
 
                 val hasTasks = !state.sections.isEmpty
-                if (!sortMode && hasTasks) {
-                    item(key = "sort", contentType = "sort") {
-                        SortMenu(sortBy = state.sortBy, onSelect = taskListViewModel::setSortBy)
-                    }
-                }
 
                 when {
                     !hasTasks -> item(key = "empty", contentType = "empty") {
@@ -233,8 +229,14 @@ fun TaskListScreen(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("☰  Giữ và kéo để sắp xếp thứ tự", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
-                                Spacer(Modifier.weight(1f))
+                                Text(
+                                    "☰  Giữ và kéo để sắp xếp thứ tự",
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
                                 TextButton(onClick = { sortMode = false; taskListViewModel.endSortMode() }) {
                                     Text("Xong", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
                                 }
@@ -268,15 +270,67 @@ fun TaskListScreen(
                     }
 
                     else -> {
+                        val sortAndReorderAction: @Composable () -> Unit = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SortMenu(sortBy = state.sortBy, onSelect = taskListViewModel::setSortBy)
+                                Surface(
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    onClick = { sortMode = true }
+                                ) {
+                                    Box(
+                                        modifier = Modifier.size(32.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            Icons.Default.SwapVert,
+                                            contentDescription = "Sắp xếp thủ công",
+                                            modifier = Modifier.size(16.dp),
+                                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        val attachTo = when {
+                            state.sections.today.isNotEmpty() -> "Hôm nay"
+                            state.sections.upcoming.isNotEmpty() -> "Sắp tới"
+                            state.sections.noDate.isNotEmpty() -> "Chưa có hạn"
+                            state.sections.completedToday.isNotEmpty() -> "Đã xong hôm nay"
+                            else -> null
+                        }
+                        if (attachTo == null) {
+                            item(key = "sort-fallback", contentType = "sort") {
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                                    sortAndReorderAction()
+                                }
+                            }
+                        }
                         taskSection(
                             "Quá hạn", state.sections.overdue, state, navController, taskListViewModel,
                             titleColor = StateOverdue,
                             action = { RescheduleMenu(onPick = taskListViewModel::rescheduleOverdue) }
                         )
-                        taskSection("Hôm nay", state.sections.today, state, navController, taskListViewModel)
-                        taskSection("Sắp tới", state.sections.upcoming, state, navController, taskListViewModel)
-                        taskSection("Chưa có hạn", state.sections.noDate, state, navController, taskListViewModel)
-                        taskSection("Đã xong hôm nay", state.sections.completedToday, state, navController, taskListViewModel, swipeable = false)
+                        taskSection(
+                            "Hôm nay", state.sections.today, state, navController, taskListViewModel,
+                            action = if (attachTo == "Hôm nay") sortAndReorderAction else null
+                        )
+                        taskSection(
+                            "Sắp tới", state.sections.upcoming, state, navController, taskListViewModel,
+                            action = if (attachTo == "Sắp tới") sortAndReorderAction else null
+                        )
+                        taskSection(
+                            "Chưa có hạn", state.sections.noDate, state, navController, taskListViewModel,
+                            action = if (attachTo == "Chưa có hạn") sortAndReorderAction else null
+                        )
+                        taskSection(
+                            "Đã xong hôm nay", state.sections.completedToday, state, navController, taskListViewModel,
+                            swipeable = false,
+                            action = if (attachTo == "Đã xong hôm nay") sortAndReorderAction else null
+                        )
                     }
                 }
             }
@@ -413,40 +467,43 @@ private fun SearchField(value: String, onValueChange: (String) -> Unit) {
 
 @Composable
 private fun SortMenu(sortBy: String, onSelect: (String) -> Unit) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Spacer(Modifier.weight(1f))
-        var expanded by remember { mutableStateOf(false) }
-        Box {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                onClick = { expanded = true }
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        Surface(
+            shape = RoundedCornerShape(20.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            onClick = { expanded = true }
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.width(5.dp))
-                    Text("Sắp xếp: ${sortLabel(sortBy)}", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
+                Icon(Icons.AutoMirrored.Filled.List, contentDescription = null, modifier = Modifier.size(14.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.width(5.dp))
+                Text(
+                    "Sắp xếp: ${sortLabel(sortBy)}",
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
+                    maxLines = 1,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-            DropdownMenu(
-                expanded = expanded,
-                onDismissRequest = { expanded = false },
-                modifier = Modifier.background(MaterialTheme.colorScheme.surface)
-            ) {
-                listOf("DEFAULT", "DUE", "PRIORITY", "TITLE").forEach { option ->
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                sortLabel(option),
-                                color = if (sortBy == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                            )
-                        },
-                        onClick = { onSelect(option); expanded = false }
-                    )
-                }
+        }
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.background(MaterialTheme.colorScheme.surface)
+        ) {
+            listOf("DEFAULT", "DUE", "PRIORITY", "TITLE").forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            sortLabel(option),
+                            color = if (sortBy == option) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                    },
+                    onClick = { onSelect(option); expanded = false }
+                )
             }
         }
     }
@@ -473,11 +530,18 @@ private fun ListHeroCard(
         Column {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Tất cả việc của $userName", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text(
+                        "Tất cả việc của $userName",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        lineHeight = 26.sp
+                    )
                     Text(
                         if (pendingCount > 0) "$pendingCount việc đang chờ" else "Không còn việc nào đang chờ 🎉",
                         color = Color.White.copy(alpha = 0.85f),
                         fontSize = 13.sp,
+                        lineHeight = 18.sp,
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
@@ -516,11 +580,11 @@ private fun ListHeroCard(
 fun HeroStatChip(value: String, label: String, valueColor: Color) {
     Surface(shape = RoundedCornerShape(14.dp), color = Color.White.copy(alpha = 0.18f)) {
         Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Text(value, color = valueColor, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp)
-            Text(label, color = Color.White.copy(alpha = 0.8f), fontSize = 10.sp)
+            Text(value, style = NumericDisplayStyle.copy(fontSize = 20.sp, lineHeight = 24.sp), color = valueColor, maxLines = 1)
+            Text(label, color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, lineHeight = 14.sp, maxLines = 1)
         }
     }
 }

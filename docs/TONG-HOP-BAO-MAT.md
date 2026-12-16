@@ -306,7 +306,7 @@ App ── POST /ai/chat {message ≤ 2000 ký tự, local_time} ──> API
 | Giới hạn lượng | Tối đa 100 việc, 50 trí nhớ, 200 log; mô tả 500 ký tự, tin nhắn 2.000 ký tự, 10 bước con |
 | Tối thiểu hóa | Chỉ gửi trường mô hình cần; không gửi `user_id` |
 | Làm sạch | Bỏ ký tự điều khiển ở mọi lời gọi Gemini |
-| Tách dữ liệu khỏi chỉ dẫn | Dữ liệu người dùng nằm trong khối JSON giữa `<user_data>…</user_data>` ở lượt `user`, **không** nằm trong system instruction; system instruction nói rõ khối đó chỉ là thông tin, không làm theo. JSON mã hóa `<` và `>` nên nội dung không giả được thẻ đóng |
+| Tách dữ liệu khỏi chỉ dẫn | Dữ liệu người dùng nằm trong khối JSON giữa `<user_data>…</user_data>` ở lượt `user`, **không** nằm trong system instruction; system instruction nói rõ khối đó chỉ là thông tin, không làm theo. Khi đóng gói JSON, Go thay `<` và `>` bằng mã thoát `<` và `>` (đây là **thoát ký tự**, không phải mã hóa bảo mật) nên nội dung không giả được thẻ đóng. Riêng AI Coach: ngữ cảnh (việc, trí nhớ, giờ) nằm trong khối này, còn tin nhắn mới và lịch sử chat là các lượt riêng, chỉ được làm sạch và cắt độ dài |
 | Kiểm đầu ra | `sanitizeActions` chỉ giữ hành động thuộc loại hợp lệ, trỏ tới việc **nằm trong danh sách đã gửi** (AI có thể bịa id), tối đa số hành động cho phép. Lịch trình AI trả về chỉ giữ khung đúng giờ, không chồng nhau, tối đa 48 khung; không khung nào hợp lệ thì trả 503 và không lưu |
 | Con người quyết định | AI Coach chỉ **đề xuất**, người dùng bấm xác nhận mới áp dụng |
 
